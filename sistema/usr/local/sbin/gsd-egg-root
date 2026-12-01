@@ -1,0 +1,55 @@
+#!/bin/bash
+# gsd-egg-root AÇÃO — ajudante root do easter egg (chamado via doas).
+#   preparar  reinicia o PC no usuário "dev - desconhecido", onde a OMNIA começa
+#   limpar    tira o login automático de uma vez só (cada sessão chama ao entrar)
+#   voltar    desliga o easter egg e reinicia de volta no usuário normal
+#   desligar  só desliga o easter egg (no live, onde não dá para reiniciar)
+set -eu
+R="${GSD_RAIZ:-}" # só para testes; o doas limpa o ambiente
+EST="$R/var/lib/gsd"
+LDM="$R/etc/lightdm/lightdm.conf.d/60-gsd-egg.conf"
+REINICIAR="${GSD_REINICIAR:-reboot}"
+[ "$(id -u)" = 0 ] || { echo "precisa ser root" >&2; exit 1; }
+mkdir -p "$EST" "$(dirname "$LDM")"
+
+nome_ok() { [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] && [ "$1" != dev ] && [ "$1" != root ]; }
+autologin() { printf '[Seat:*]\nautologin-user=%s\nautologin-session=xfce\n' "$1" >"$LDM"; }
+
+case "${1:-}" in
+	preparar)
+		[ -e "$EST/egg-desligado" ] && exit 4
+		orig="${DOAS_USER:-${SUDO_USER:-}}"
+		nome_ok "$orig" || { echo "usuário de origem inválido" >&2; exit 2; }
+		if [ -z "$R" ]; then
+			groupadd -f autologin
+			id dev >/dev/null 2>&1 || useradd -m -c "dev - desconhecido" -s /bin/bash dev
+			passwd -l dev >/dev/null # ninguém entra nele, só o easter egg
+			gpasswd -a dev autologin >/dev/null
+			gpasswd -a "$orig" autologin >/dev/null
+		fi
+		echo "$orig" >"$EST/egg-usuario"
+		touch "$EST/egg-ativo"
+		autologin dev
+		$REINICIAR
+		;;
+	limpar)
+		rm -f "$LDM"
+		;;
+	voltar)
+		[ -e "$EST/egg-ativo" ] || exit 3
+		orig=$(cat "$EST/egg-usuario")
+		nome_ok "$orig" || exit 2
+		rm -f "$EST/egg-ativo"
+		touch "$EST/egg-desligado"
+		autologin "$orig"
+		$REINICIAR
+		;;
+	desligar)
+		[ -e "$R/etc/gsd/live" ] || exit 3
+		touch "$EST/egg-desligado"
+		;;
+	*)
+		echo "uso: gsd-egg-root preparar|limpar|voltar|desligar" >&2
+		exit 2
+		;;
+esac

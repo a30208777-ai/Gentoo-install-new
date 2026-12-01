@@ -12,8 +12,15 @@ GSD_CONF="${GSD_CONF:-/etc/gsd/gsd.conf}"
 : "${GSD_MARGEM_MB:=512}"
 : "${GSD_SEM_ESPACO_TITULO:=SEM ESPAÇO}"
 : "${GSD_SEM_ESPACO_TEXTO:=ESTOU SEM ESPAÇO PARA COLOCAR O GENTOO {e}}"
-: "${GSD_SEGREDO_TITULO:=Segredo do Gentoo}"
-: "${GSD_SEGREDO_TEXTO:=Você achou o segredo do Gentoo!}"
+: "${GSD_ESTADO:=/var/lib/gsd}"
+: "${GSD_EGG_TITULO:=Modo desenvolvedor}"
+: "${GSD_EGG_MSG:=MODO DESENVOLVEDOR ATIVADO. PERA... VOCÊ NÃO É UM DEV! COMO VOCÊ TEM ACESSO A ISSO? ACHO MELHOR REMOVER.}"
+: "${GSD_EGG_MORTE_TITULO:=VOCÊ MORREU}"
+: "${GSD_EGG_MORTE:=VOCÊ MORREU SEM USAR O ATALHO ONEMO. VOCÊ NÃO É UM DEV.}"
+: "${GSD_EGG_VITORIA:=Você derrotou a OMNIA e salvou o mundo. Voltando ao seu usuário...}"
+: "${GSD_EGG_PERGUNTA:=Quer jogar o jogo no seu usuário?}"
+: "${GSD_EGG_SIM:=Tu é louco? Não posso fazer isso, senão seus dados são perdidos.}"
+: "${GSD_EGG_NAO:=Nada acontece...}"
 : "${GSD_CMDMAP:=/etc/gsd/cmdmap}"
 : "${GSD_REPO:=/var/db/repos/gentoo}"
 
@@ -22,7 +29,8 @@ GSD_CONF="${GSD_CONF:-/etc/gsd/gsd.conf}"
 GSD_ARQUIVOS="etc/gsd/gsd.conf etc/gsd/sxhkdrc etc/gsd/cmdmap etc/bash/bashrc.d/gsd.sh \
 etc/xdg/autostart/gsd-atalho.desktop usr/local/lib/gsd usr/local/bin/gsd-ondemand \
 usr/local/bin/gsd-atalho usr/local/bin/gsd-executar usr/local/sbin/gsd-emerge \
-usr/local/share/applications"
+usr/local/share/applications usr/local/bin/gsd-jogo usr/local/bin/gsd-egg-sessao \
+usr/local/sbin/gsd-egg-root etc/xdg/autostart/gsd-egg.desktop"
 
 gsd_log() { printf '[gsd] %s\n' "$*" >&2; }
 gsd_morrer() { gsd_log "ERRO: $*"; exit 1; }
@@ -36,6 +44,25 @@ gsd_avisar() { # título texto
 		zenity --info --title="$1" --text="$2" 2>/dev/null
 	else
 		printf '%s: %s\n' "$1" "$2" >&2
+	fi
+}
+
+gsd_alertar() { # título texto (aviso forte, com botão OK)
+	if gsd_tem_gui; then
+		zenity --warning --title="$1" --text="$2" --ok-label=OK 2>/dev/null
+	else
+		printf '\n==== %s ====\n%s\n\n' "$1" "$2" >&2
+	fi
+}
+
+gsd_perguntar_sn() { # título pergunta -> 0 = Sim
+	if gsd_tem_gui; then
+		zenity --question --title="$1" --text="$2" --ok-label=Sim --cancel-label=Não 2>/dev/null
+	else
+		local r
+		printf '%s [s/n] ' "$2" >&2
+		read -r r
+		[[ "$r" =~ ^[sS] ]]
 	fi
 }
 

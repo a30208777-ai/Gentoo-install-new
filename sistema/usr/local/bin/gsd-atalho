@@ -1,6 +1,23 @@
 #!/bin/bash
-# gsd-atalho — easter egg: Ctrl+8 e depois # mostra a mensagem secreta.
+# gsd-atalho — easter egg do Ctrl+8 e depois #.
+#   1ª vez:  "modo desenvolvedor ativado..." -> reinicia no usuário "dev - desconhecido"
+#            e a OMNIA (IA que quer dominar o mundo) começa pelo seu PC.
+#   Depois:  "Quer jogar o jogo no seu usuário?" Sim / Não.
 set -u
 # shellcheck source=../lib/gsd/comum.sh
 . "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
-gsd_avisar "$GSD_SEGREDO_TITULO" "$GSD_SEGREDO_TEXTO"
+
+if [ -e "$GSD_ESTADO/egg-desligado" ]; then
+	if gsd_perguntar_sn "$GSD_EGG_TITULO" "$GSD_EGG_PERGUNTA"; then
+		gsd_avisar "$GSD_EGG_TITULO" "$GSD_EGG_SIM"
+	else
+		gsd_avisar "$GSD_EGG_TITULO" "$GSD_EGG_NAO"
+	fi
+	exit 0
+fi
+
+gsd_alertar "$GSD_EGG_TITULO" "$GSD_EGG_MSG"
+
+# No live não dá para reiniciar (apagaria tudo): o jogo roda aqui mesmo.
+gsd_e_live && exec /usr/local/bin/gsd-jogo
+exec doas -n /usr/local/sbin/gsd-egg-root preparar

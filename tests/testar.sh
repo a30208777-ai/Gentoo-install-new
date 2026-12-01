@@ -73,9 +73,6 @@ chmod +x "$B/doas" "$B/emerge"
 OD="$R/sistema/usr/local/bin/gsd-ondemand"
 export PATH="$B:/usr/bin:/bin" DISPLAY='' WAYLAND_DISPLAY=''
 
-saida=$("$R/sistema/usr/local/bin/gsd-atalho" 2>&1)
-[[ "$saida" == *"Segredo do Gentoo"*"Você achou o segredo"* ]] && [ ! -e "$B/gimp" ] &&
-	ok "Ctrl+8 # mostra a mensagem secreta (sem instalar nada)" || falha "easter egg: $saida"
 
 saida=$(FAKE_KIB=999,999,999 "$OD" gimp foto.png 2>&1); rc=$?
 [[ "$saida" == *"ESTOU SEM ESPAÇO PARA COLOCAR O GENTOO (precisa"* ]] && [ ! -e "$B/gimp" ] &&
@@ -89,8 +86,62 @@ igual "segunda vez abre direto" "$saida" "gimp rodando: outra.png"
 saida=$("$R/sistema/usr/local/bin/gsd-instalar" 2>&1); rc=$?
 [ $rc = 0 ] && [ -z "$saida" ] && ok "instalador não abre fora do live" || falha "gsd-instalar fora do live ($rc): $saida"
 
+# --- easter egg: Ctrl+8 # -> dev - desconhecido -> OMNIA -> volta ---
+RZ="$T/raiz"; mkdir -p "$RZ"
+export GSD_ESTADO="$RZ/var/lib/gsd"
+LDM="$RZ/etc/lightdm/lightdm.conf.d/60-gsd-egg.conf"
+cat >"$B/doas" <<EOF
+#!/bin/bash
+[ "\$1" = -n ] && shift
+case "\$1" in
+	/usr/local/sbin/gsd-emerge) shift; exec "$R/sistema/usr/local/sbin/gsd-emerge" "\$@" ;;
+	/usr/local/sbin/gsd-egg-root) shift
+		exec env DOAS_USER=fulano GSD_RAIZ="$RZ" GSD_REINICIAR="echo REINICIOU" "$R/sistema/usr/local/sbin/gsd-egg-root" "\$@" ;;
+esac
+exit 99
+EOF
+ATALHO="$R/sistema/usr/local/bin/gsd-atalho"
+
+saida=$("$ATALHO" 2>&1)
+[[ "$saida" == *"MODO DESENVOLVEDOR ATIVADO. PERA... VOCÊ NÃO É UM DEV! COMO VOCÊ TEM ACESSO A ISSO? ACHO MELHOR REMOVER."* ]] &&
+	ok "1ª vez: mensagem do modo desenvolvedor" || falha "mensagem dev: $saida"
+[[ "$saida" == *REINICIOU* ]] && grep -q '^autologin-user=dev$' "$LDM" && [ -e "$GSD_ESTADO/egg-ativo" ] &&
+	[ "$(cat "$GSD_ESTADO/egg-usuario")" = fulano ] &&
+	ok "reinicia no usuário dev" || falha "não preparou o usuário dev: $saida"
+
+doas -n /usr/local/sbin/gsd-egg-root limpar
+[ ! -e "$LDM" ] && ok "login automático vale uma vez só" || falha "não limpou o autologin"
+
+# shellcheck disable=SC2016 # o $3 é do script falso
+printf '#!/bin/bash\necho "${RESULTADO_FALSO:-perdeu}" >"$3"\n' >"$B/terminal-falso"
+chmod +x "$B/terminal-falso"
+saida=$(GSD_TERMINAL="$B/terminal-falso" "$R/sistema/usr/local/bin/gsd-jogo" 2>&1)
+[[ "$saida" == *"VOCÊ MORREU SEM USAR O ATALHO ONEMO. VOCÊ NÃO É UM DEV."* ]] &&
+	ok "perdeu: mensagem de morte" || falha "morte: $saida"
+[[ "$saida" == *REINICIOU* ]] && grep -q '^autologin-user=fulano$' "$LDM" &&
+	[ -e "$GSD_ESTADO/egg-desligado" ] && [ ! -e "$GSD_ESTADO/egg-ativo" ] &&
+	ok "reinicia de volta no usuário normal e desliga o easter egg" || falha "não voltou: $saida"
+
+saida=$(echo s | "$ATALHO" 2>&1)
+[[ "$saida" == *"Quer jogar o jogo no seu usuário?"*"Tu é louco? Não posso fazer isso, senão seus dados são perdidos."* ]] &&
+	ok "de novo + Sim" || falha "Sim: $saida"
+saida=$(echo n | "$ATALHO" 2>&1)
+[[ "$saida" == *"Nada acontece..."* && "$saida" != *REINICIOU* ]] && ok "de novo + Não" || falha "Não: $saida"
+
+doas -n /usr/local/sbin/gsd-egg-root preparar >/dev/null 2>&1
+[ $? = 4 ] && ok "desligado não reinicia mais" || falha "reiniciou com o easter egg desligado"
+env DOAS_USER=root GSD_RAIZ="$T/raiz2" GSD_REINICIAR=true "$R/sistema/usr/local/sbin/gsd-egg-root" preparar 2>/dev/null
+[ $? = 2 ] && ok "recusa usuário root como origem" || falha "aceitou root"
+"$R/sistema/usr/local/sbin/gsd-egg-root" apagar-tudo 2>/dev/null
+[ $? = 2 ] && ok "recusa ação desconhecida" || falha "aceitou ação desconhecida"
+
 # --- gancho do bash ---
 saida=$(GSD_SEM_GANCHO=1 bash -c ". '$R/sistema/etc/bash/bashrc.d/gsd.sh'; comandoquenaoexiste" 2>&1); rc=$?
 [ $rc = 127 ] && [[ "$saida" == *"comando não encontrado"* ]] && ok "gancho do bash" || falha "gancho ($rc): $saida"
+
+# --- jogo (Python) ---
+for t in "$R"/tests/test_jogo*.py; do
+	if python3 -B "$t" >"$T/py.log" 2>&1; then ok "$(basename "$t")"; else falha "$(basename "$t")"; cat "$T/py.log"; fi
+done
 
 echo; [ $falhas = 0 ] && echo "TODOS OS TESTES PASSARAM" || { echo "$falhas FALHA(S)"; exit 1; }

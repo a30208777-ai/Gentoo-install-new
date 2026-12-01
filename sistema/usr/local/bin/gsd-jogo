@@ -1,0 +1,33 @@
+#!/bin/bash
+# gsd-jogo — roda a OMNIA em tela cheia até alguém ganhar ou perder.
+set -u
+# shellcheck source=../lib/gsd/comum.sh
+. "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
+
+res=$(mktemp "${TMPDIR:-/tmp}/gsd-jogo.XXXXXX")
+jogo="${GSD_LIB:-/usr/local/lib/gsd}/jogo_ia.py"
+resultado=""
+while [ -z "$resultado" ]; do # fechou a janela? A OMNIA volta.
+	if [ -n "${GSD_TERMINAL:-}" ]; then
+		$GSD_TERMINAL python3 "$jogo" "$res"
+	elif [ -n "${DISPLAY:-}" ] && command -v xfce4-terminal >/dev/null; then
+		xfce4-terminal --disable-server --fullscreen --hide-menubar --hide-toolbar \
+			--hide-scrollbar --title=OMNIA -x python3 "$jogo" "$res"
+	else
+		python3 "$jogo" "$res"
+	fi
+	resultado=$(tr -d '[:space:]' <"$res")
+done
+rm -f "$res"
+
+if [ "$resultado" = perdeu ]; then
+	gsd_alertar "$GSD_EGG_MORTE_TITULO" "$GSD_EGG_MORTE"
+else
+	gsd_avisar "$GSD_EGG_TITULO" "$GSD_EGG_VITORIA"
+fi
+
+if gsd_e_live; then
+	doas -n /usr/local/sbin/gsd-egg-root desligar
+else
+	exec doas -n /usr/local/sbin/gsd-egg-root voltar
+fi

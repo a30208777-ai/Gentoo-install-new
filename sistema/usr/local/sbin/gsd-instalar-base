@@ -146,6 +146,9 @@ instalar() {
 	useradd -m -G wheel,audio,video,usb,portage,plugdev -s /bin/bash "$USUARIO" || useradd -m -G wheel,audio,video,portage -s /bin/bash "$USUARIO"
 	echo "permit persist :wheel" >/etc/doas.conf
 	echo "permit nopass :wheel cmd /usr/local/sbin/gsd-emerge" >>/etc/doas.conf
+	echo "permit nopass :wheel cmd /usr/local/sbin/gsd-egg-root" >>/etc/doas.conf
+	echo "permit nopass dev cmd /usr/local/sbin/gsd-egg-root" >>/etc/doas.conf
+	groupadd -f autologin
 	chmod 0400 /etc/doas.conf
 	sed -i 's/^DISPLAYMANAGER=.*/DISPLAYMANAGER="lightdm"/' /etc/conf.d/display-manager
 	for s in dbus elogind NetworkManager display-manager; do rc-update add \$s default || true; done

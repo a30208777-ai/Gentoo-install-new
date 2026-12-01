@@ -19,7 +19,20 @@ Sistema operacional live que **só instala o Gentoo mais recente** e vai instala
    - **Conteúdo:** ESTOU SEM ESPAÇO PARA COLOCAR O GENTOO {e}
      (`{e}` vira o detalhe, ex.: "(precisa 2.1 GB, livre 500 MB em /)").
      Textos e limites em `sistema/etc/gsd/gsd.conf`.
-5. **Easter egg:** Ctrl+8 e depois # mostra uma mensagem secreta (texto em `gsd.conf`).
+5. **Easter egg (Ctrl+8 e depois #):**
+   - Aparece: "MODO DESENVOLVEDOR ATIVADO. PERA... VOCÊ NÃO É UM DEV! COMO VOCÊ TEM ACESSO A ISSO? ACHO MELHOR REMOVER."
+   - O PC **reinicia no usuário "dev - desconhecido"**, onde começa o jogo **OMNIA**: uma IA que quer
+     dominar o mundo e começa pelo seu PC (depois sua casa, cidade, país e o mundo).
+     Você digita os comandos de defesa antes do tempo acabar.
+   - Se a OMNIA chegar a 100%, só o **atalho ONEMO** salva: **Ctrl + 6 + 7 + 8 + 0 + Alt** (tudo junto).
+     Apertou a tempo? O jogo continua. Não apertou? Aparece
+     "VOCÊ MORREU SEM USAR O ATALHO ONEMO. VOCÊ NÃO É UM DEV.", o PC reinicia,
+     volta ao seu usuário e o easter egg é desligado.
+   - Apertou Ctrl+8 # de novo? "Quer jogar o jogo no seu usuário?"
+     **Sim** → "Tu é louco? Não posso fazer isso, senão seus dados são perdidos." /
+     **Não** → "Nada acontece...". Os dois com botão OK.
+   - No live (pendrive) o jogo roda sem reiniciar, porque reiniciar apagaria tudo.
+   - Todos os textos ficam em `sistema/etc/gsd/gsd.conf`.
 
 ## Arquiteturas
 
@@ -43,6 +56,9 @@ sudo dd if=build/gsd-amd64.iso of=/dev/sdX bs=4M status=progress   # ou use o Ve
 | `sistema/usr/local/bin/gsd-ondemand` | abre o programa; se faltar, instala e abre |
 | `sistema/usr/local/sbin/gsd-emerge` | ajudante root: confere espaço e roda o `emerge` |
 | `sistema/usr/local/bin/gsd-atalho` | easter egg do Ctrl+8 # |
+| `sistema/usr/local/lib/gsd/jogo_ia.py` | o jogo da OMNIA (Python + curses, detecta o ONEMO pelo X11) |
+| `sistema/usr/local/sbin/gsd-egg-root` | reinicia no usuário dev / volta ao usuário normal |
+| `sistema/usr/local/bin/gsd-jogo`, `gsd-egg-sessao` | abre o jogo na sessão do dev |
 | `sistema/usr/local/bin/gsd-instalar` | abre a instalação (só no live) |
 | `sistema/etc/gsd/sxhkdrc` | atalhos de teclado (sxhkd) |
 | `sistema/etc/gsd/cmdmap` | mapa comando → pacote (programas comuns) |
@@ -53,7 +69,7 @@ sudo dd if=build/gsd-amd64.iso of=/dev/sdX bs=4M status=progress   # ou use o Ve
 ## Testes
 
 ```sh
-bash tests/testar.sh
+bash tests/testar.sh     # inclui o jogo; o teste do ONEMO usa Xvfb se existir
 ```
 
 ## Limitações
@@ -61,4 +77,6 @@ bash tests/testar.sh
 - A ISO ainda não foi gerada/testada em hardware real (o ambiente de desenvolvimento
   não tinha acesso ao espelho do Gentoo). Os testes cobrem a lógica com `emerge`/`doas` falsos.
 - Programas sem versão binária no binhost oficial são compilados — pode demorar.
+- O easter egg reinicia o PC de verdade: o que não estiver salvo nos programas abertos se perde.
+- O ONEMO precisa que o teclado aceite 6 teclas juntas; teclados baratos às vezes não aceitam.
 - A instalação no disco apaga o disco escolhido inteiro (sem dual boot por enquanto).
