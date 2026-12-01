@@ -9,7 +9,7 @@ R="${GSD_RAIZ:-}" # só para testes; o doas limpa o ambiente
 EST="$R/var/lib/gsd"
 LDM="$R/etc/lightdm/lightdm.conf.d/60-gsd-egg.conf"
 REINICIAR="${GSD_REINICIAR:-reboot}"
-[ "$(id -u)" = 0 ] || { echo "precisa ser root" >&2; exit 1; }
+[ -n "$R" ] || [ "$(id -u)" = 0 ] || { echo "precisa ser root" >&2; exit 1; }
 mkdir -p "$EST" "$(dirname "$LDM")"
 
 nome_ok() { [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] && [ "$1" != dev ] && [ "$1" != root ]; }

@@ -132,7 +132,7 @@ doas -n /usr/local/sbin/gsd-egg-root preparar >/dev/null 2>&1
 [ $? = 4 ] && ok "desligado não reinicia mais" || falha "reiniciou com o easter egg desligado"
 env DOAS_USER=root GSD_RAIZ="$T/raiz2" GSD_REINICIAR=true "$R/sistema/usr/local/sbin/gsd-egg-root" preparar 2>/dev/null
 [ $? = 2 ] && ok "recusa usuário root como origem" || falha "aceitou root"
-"$R/sistema/usr/local/sbin/gsd-egg-root" apagar-tudo 2>/dev/null
+GSD_RAIZ="$T/raiz3" "$R/sistema/usr/local/sbin/gsd-egg-root" apagar-tudo 2>/dev/null
 [ $? = 2 ] && ok "recusa ação desconhecida" || falha "aceitou ação desconhecida"
 
 # --- gancho do bash ---

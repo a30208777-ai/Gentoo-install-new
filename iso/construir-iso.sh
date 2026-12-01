@@ -53,6 +53,8 @@ ACCEPT_LICENSE="-* @FREE @BINARY-REDISTRIBUTABLE"
 USE="networkmanager"
 EOF
 echo "sys-kernel/linux-firmware linux-fw-redistributable" >"$RFS/etc/portage/package.license/gsd"
+# no live o initramfs é feito à mão (dracut + dmsquash-live), não pelo pacote do kernel
+echo "sys-kernel/gentoo-kernel-bin -initramfs" >"$RFS/etc/portage/package.use/gsd-live"
 
 mount --types proc /proc "$RFS/proc"
 mount --rbind /sys "$RFS/sys"; mount --make-rslave "$RFS/sys"
@@ -95,7 +97,10 @@ KVER=\$(ls /lib/modules | sort -V | tail -1)
 dracut --force --no-hostonly --add "dmsquash-live" --kver "\$KVER" /boot/initramfs-live.img
 # montar a árvore da ISO
 I=/mnt/saida/iso-$ARCH; rm -rf "\$I"; mkdir -p "\$I/boot/grub" "\$I/LiveOS"
-cp /usr/src/linux-\$KVER/arch/*/boot/bzImage "\$I/boot/vmlinuz" 2>/dev/null || cp "/boot/vmlinuz-\$KVER" "\$I/boot/vmlinuz"
+for k in /lib/modules/\$KVER/vmlinuz /usr/src/linux-\$KVER/arch/*/boot/bzImage /usr/src/linux-\$KVER/arch/*/boot/Image /boot/vmlinuz-\$KVER /boot/kernel-\$KVER; do
+	[ -f "\$k" ] && { cp "\$k" "\$I/boot/vmlinuz"; break; }
+done
+[ -f "\$I/boot/vmlinuz" ] || { echo "kernel não encontrado" >&2; exit 1; }
 cp /boot/initramfs-live.img "\$I/boot/initramfs"
 cat >"\$I/boot/grub/grub.cfg" <<'G'
 set timeout=5
@@ -108,9 +113,9 @@ menuentry "Gentoo Sob Demanda (modo seguro)" {
 	initrd /boot/initramfs
 }
 G
-mksquashfs / "\$I/LiveOS/squashfs.img" -comp zstd -noappend -wildcards \
+mksquashfs / "\$I/LiveOS/squashfs.img" -comp xz -noappend -wildcards \
 	-e proc/* sys/* dev/* run/* tmp/* mnt/* var/tmp/* var/cache/distfiles/* var/cache/binpkgs/* root/construir.sh
-grub-mkrescue -o /mnt/saida/gsd-$ARCH.iso "\$I" -- -volid GSD
+grub-mkrescue -o /mnt/saida/gsd-$ARCH.iso "\$I" -- -V GSD -iso-level 3
 EOF
 chroot "$RFS" /bin/bash /root/construir.sh
 rm -f "$RFS/root/construir.sh"
