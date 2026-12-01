@@ -43,7 +43,7 @@ igual "humano" "$(gsd_humano 1610612736)" "1.5 GB"
 # --- ajustes do Portage ---
 gsd_portage_base "$T/pb" arm64
 igual "pfl sem network-cron" "$(cat "$T/pb/etc/portage/package.use/gsd-base")" "app-portage/pfl -network-cron"
-igual "sxhkd aceito no arm64" "$(cat "$T/pb/etc/portage/package.accept_keywords/gsd-base")" "x11-misc/sxhkd ~arm64"
+igual "sxhkd aceito sem keyword" "$(cat "$T/pb/etc/portage/package.accept_keywords/gsd-base")" "x11-misc/sxhkd **"
 [ -s "$T/pb/etc/portage/package.license/gsd" ] && ok "licença do firmware" || falha "licença do firmware"
 
 # --- tela SEM ESPAÇO ---

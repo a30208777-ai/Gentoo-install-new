@@ -174,8 +174,8 @@ gsd_portage_base() { # raiz arch
 	mkdir -p "$p/package.use" "$p/package.accept_keywords" "$p/package.license"
 	# pfl: sem o cron de rede (ele exigiria util-linux[caps])
 	echo "app-portage/pfl -network-cron" >"$p/package.use/gsd-base"
-	# sxhkd (atalhos) ainda não é estável em todas as arquiteturas
-	echo "x11-misc/sxhkd ~$2" >"$p/package.accept_keywords/gsd-base"
+	# sxhkd (atalhos) não tem keyword em todas as arquiteturas (ex.: arm64): aceita qualquer uma
+	echo "x11-misc/sxhkd **" >"$p/package.accept_keywords/gsd-base"
 	echo "sys-kernel/linux-firmware linux-fw-redistributable" >"$p/package.license/gsd"
 }
 

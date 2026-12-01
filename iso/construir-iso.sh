@@ -57,7 +57,7 @@ USE="networkmanager"
 EOF
 gsd_portage_base "$RFS" "$ARCH"
 # no live o initramfs é feito à mão (dracut + dmsquash-live), não pelo pacote do kernel
-echo "sys-kernel/gentoo-kernel-bin -initramfs" >"$RFS/etc/portage/package.use/gsd-live"
+printf '%s\n' "sys-kernel/gentoo-kernel-bin -initramfs" "sys-fs/squashfs-tools xz" >"$RFS/etc/portage/package.use/gsd-live"
 
 mount --types proc /proc "$RFS/proc"
 mount --rbind /sys "$RFS/sys"; mount --make-rslave "$RFS/sys"
