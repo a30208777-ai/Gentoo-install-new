@@ -168,6 +168,17 @@ gsd_resolver() { # comando
 	return 1
 }
 
+# Ajustes do Portage para os pacotes da base (usado pelo instalador e pela ISO)
+gsd_portage_base() { # raiz arch
+	local p="$1/etc/portage"
+	mkdir -p "$p/package.use" "$p/package.accept_keywords" "$p/package.license"
+	# pfl: sem o cron de rede (ele exigiria util-linux[caps])
+	echo "app-portage/pfl -network-cron" >"$p/package.use/gsd-base"
+	# sxhkd (atalhos) ainda não é estável em todas as arquiteturas
+	echo "x11-misc/sxhkd ~$2" >"$p/package.accept_keywords/gsd-base"
+	echo "sys-kernel/linux-firmware linux-fw-redistributable" >"$p/package.license/gsd"
+}
+
 gsd_atomo_valido() { [[ "$1" =~ ^[a-z0-9+_-]+/[A-Za-z0-9+_.-]+$ ]]; }
 
 gsd_e_live() { [ -e /etc/gsd/live ]; }

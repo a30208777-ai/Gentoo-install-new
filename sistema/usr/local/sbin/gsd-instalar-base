@@ -107,7 +107,7 @@ instalar() {
 	mkdir -p "$ALVO/etc/portage/binrepos.conf" "$ALVO/etc/portage/package.use" "$ALVO/etc/portage/package.license"
 	printf '[gentoobinhost]\npriority = 9999\nsync-uri = %s\n' "$BINHOST" >"$ALVO/etc/portage/binrepos.conf/gentoobinhost.conf"
 	echo "sys-kernel/installkernel dracut grub" >"$ALVO/etc/portage/package.use/gsd"
-	echo "sys-kernel/linux-firmware linux-fw-redistributable" >"$ALVO/etc/portage/package.license/gsd"
+	gsd_portage_base "$ALVO" "$ARCH"
 	cp -L /etc/resolv.conf "$ALVO/etc/"
 
 	mount --types proc /proc "$ALVO/proc"

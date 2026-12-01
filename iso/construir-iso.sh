@@ -55,7 +55,7 @@ FEATURES="\${FEATURES} getbinpkg binpkg-request-signature"
 ACCEPT_LICENSE="-* @FREE @BINARY-REDISTRIBUTABLE"
 USE="networkmanager"
 EOF
-echo "sys-kernel/linux-firmware linux-fw-redistributable" >"$RFS/etc/portage/package.license/gsd"
+gsd_portage_base "$RFS" "$ARCH"
 # no live o initramfs é feito à mão (dracut + dmsquash-live), não pelo pacote do kernel
 echo "sys-kernel/gentoo-kernel-bin -initramfs" >"$RFS/etc/portage/package.use/gsd-live"
 

@@ -40,6 +40,12 @@ igual "download em MiB" "$(echo 'Total: 1 package (1 new), Size of downloads: 2.
 igual "sem download" "$(echo 'Total: 0 packages' | gsd_bytes_download)" "0"
 igual "humano" "$(gsd_humano 1610612736)" "1.5 GB"
 
+# --- ajustes do Portage ---
+gsd_portage_base "$T/pb" arm64
+igual "pfl sem network-cron" "$(cat "$T/pb/etc/portage/package.use/gsd-base")" "app-portage/pfl -network-cron"
+igual "sxhkd aceito no arm64" "$(cat "$T/pb/etc/portage/package.accept_keywords/gsd-base")" "x11-misc/sxhkd ~arm64"
+[ -s "$T/pb/etc/portage/package.license/gsd" ] && ok "licença do firmware" || falha "licença do firmware"
+
 # --- tela SEM ESPAÇO ---
 igual "texto SEM ESPAÇO" "$(gsd_texto_sem_espaco '(livre 1 GB)')" "ESTOU SEM ESPAÇO PARA COLOCAR O GENTOO (livre 1 GB)"
 saida=$(DISPLAY='' WAYLAND_DISPLAY='' gsd_sem_espaco "(x)" 2>&1)
