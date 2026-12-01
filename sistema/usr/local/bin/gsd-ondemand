@@ -1,0 +1,60 @@
+#!/bin/bash
+# gsd-ondemand COMANDO [ARGS...]
+# Executa COMANDO; se ele ainda não existe, instala o pacote do Gentoo
+# que o fornece (se o usuário tiver permitido com Ctrl+8 e depois #) e executa.
+set -u
+# shellcheck source=../lib/gsd/comum.sh
+. "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
+
+[ $# -ge 1 ] || { echo "uso: gsd-ondemand COMANDO [ARGS...]" >&2; exit 2; }
+cmd="$1"; shift
+
+command -v "$cmd" >/dev/null 2>&1 && exec "$cmd" "$@"
+
+if ! resolvido=$(gsd_resolver "$cmd"); then
+	printf 'bash: %s: comando não encontrado (nenhum pacote do Gentoo fornece)\n' "$cmd" >&2
+	exit 127
+fi
+read -r atomo real <<<"$resolvido"
+command -v "$real" >/dev/null 2>&1 && exec "$real" "$@"
+
+if ! gsd_permitido; then
+	gsd_notificar "'$cmd' ainda não está instalado ($atomo). Aperte Ctrl+8 e depois # para permitir a instalação sob demanda."
+	exit 127
+fi
+
+gsd_notificar "Instalando $atomo para abrir '$cmd'..."
+saida=$(mktemp "${TMPDIR:-/tmp}/gsd-saida.XXXXXX")
+if gsd_tem_gui; then
+	doas -n /usr/local/sbin/gsd-emerge "$atomo" >"$saida" 2>/dev/null &
+	pid=$!
+	(while kill -0 "$pid" 2>/dev/null; do echo "# Instalando $atomo (pode demorar se precisar compilar)..."; sleep 2; done) |
+		zenity --progress --pulsate --auto-close --no-cancel \
+			--title="Gentoo Sob Demanda" --text="Instalando $atomo..." 2>/dev/null
+	wait "$pid"; rc=$?
+else
+	echo "[gsd] Instalando $atomo..." >&2
+	doas -n /usr/local/sbin/gsd-emerge "$atomo" >"$saida"; rc=$?
+fi
+detalhe=$(cat "$saida"); rm -f "$saida"
+
+case "$rc" in
+	0) ;;
+	3) gsd_sem_espaco "$detalhe"; exit 1 ;;
+	*) gsd_avisar "Gentoo Sob Demanda" "Falhou ao instalar $atomo (código $rc). $detalhe"; exit 1 ;;
+esac
+
+hash -r
+command -v "$real" >/dev/null 2>&1 || { gsd_avisar "Gentoo Sob Demanda" "$atomo foi instalado, mas não achei o comando '$real'."; exit 127; }
+
+# Esconde o atalho "instalar ao abrir" desse programa, que agora já existe de verdade
+for f in /usr/local/share/applications/gsd-*.desktop; do
+	[ -e "$f" ] || continue
+	if grep -q "^Exec=gsd-ondemand $cmd\b" "$f"; then
+		mkdir -p "$HOME/.local/share/applications"
+		printf '[Desktop Entry]\nType=Application\nName=gsd\nNoDisplay=true\n' \
+			>"$HOME/.local/share/applications/$(basename "$f")"
+	fi
+done
+
+exec "$real" "$@"

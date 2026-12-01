@@ -1,0 +1,37 @@
+#!/bin/bash
+# gsd-emerge ÁTOMO — ajudante root: confere o espaço e instala um pacote.
+# Saída: 0 ok | 2 átomo inválido | 3 sem espaço (detalhe na stdout) | outro = erro do emerge
+# Chamado via doas pelo gsd-ondemand (regra em /etc/doas.conf).
+set -u
+# shellcheck source=../lib/gsd/comum.sh
+. "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
+
+atomo="${1:-}"
+gsd_atomo_valido "$atomo" || { echo "átomo inválido: $atomo"; exit 2; }
+
+export FEATURES="${FEATURES:-} getbinpkg"
+opts=(--getbinpkg --noreplace --quiet-build=y --ask=n)
+
+# 1. Estimativa de espaço
+pretend=$(emerge --pretend "${opts[@]}" "$atomo" 2>&1)
+dl=$(printf '%s\n' "$pretend" | gsd_bytes_download)
+precisa=$(( dl * GSD_FATOR_ESPACO + GSD_MARGEM_MB * 1048576 ))
+for d in / /var/tmp /var/cache; do
+	livre=$(gsd_livre_bytes "$d")
+	if [ "$livre" -lt "$precisa" ]; then
+		echo "(precisa $(gsd_humano "$precisa"), livre $(gsd_humano "$livre") em $d)"
+		exit 3
+	fi
+done
+
+# 2. Instalação (binário quando houver; senão compila)
+log=$(mktemp /var/tmp/gsd-emerge.XXXXXX)
+emerge "${opts[@]}" "$atomo" 2>&1 | tee "$log" >&2
+rc=${PIPESTATUS[0]}
+if [ "$rc" -ne 0 ] && grep -q 'No space left on device' "$log"; then
+	echo "(o disco encheu durante a instalação de $atomo)"
+	rm -f "$log"
+	exit 3
+fi
+rm -f "$log"
+exit "$rc"

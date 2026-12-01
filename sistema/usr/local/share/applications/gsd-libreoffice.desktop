@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LibreOffice
+Comment=Instala automaticamente na primeira vez que abrir
+Exec=gsd-ondemand libreoffice
+Icon=libreoffice-startcenter
+Categories=Office;
+Terminal=false

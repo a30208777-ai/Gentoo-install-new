@@ -1,0 +1,7 @@
+#!/bin/bash
+# gsd-executar — caixa "Executar programa" (Alt+F2) que instala o que faltar.
+cmdline=$(zenity --entry --title="Executar programa" \
+	--text="Digite o programa (se não existir, o Gentoo instala):" 2>/dev/null) || exit 0
+[ -n "$cmdline" ] || exit 0
+read -r -a partes <<<"$cmdline"
+exec /usr/local/bin/gsd-ondemand "${partes[@]}"

@@ -1,2 +1,62 @@
-# Gentoo-install-new
-This is a project that uses Claude Code; it installs Gentoo quickly and automatically deploys it as you use it. 
+# Gentoo Sob Demanda (GSD)
+
+Sistema operacional live que **só instala o Gentoo mais recente** e vai instalando
+(binário oficial quando existe, compilando quando não) **conforme o usuário usa**.
+
+## Como funciona
+
+1. **Dá boot pelo pendrive** → área de trabalho XFCE leve (Gentoo live).
+2. **Ctrl+8 e depois #** → abre a instalação: escolhe o disco, usuário e senha.
+   O GSD baixa o **stage3 mais recente** do espelho oficial, confere a assinatura
+   do Gentoo e instala só a base (kernel, XFCE, rede, GRUB). OpenRC + binpkgs oficiais.
+3. **No Gentoo instalado**, Ctrl+8 e depois # **liga/desliga** a instalação sob demanda.
+   Ligada, qualquer programa que você tentar abrir e ainda não existe é instalado na hora:
+   - no terminal (`gimp`, `htop`, `git`...),
+   - pelo Alt+F2 (caixa "Executar programa"),
+   - pelos ícones do menu (Firefox, LibreOffice, GIMP, VLC, Thunderbird, VS Code).
+4. **Sem espaço?** Abre a tela:
+   - **Assunto:** SEM ESPAÇO
+   - **Conteúdo:** ESTOU SEM ESPAÇO PARA COLOCAR O GENTOO {e}
+     (`{e}` vira o detalhe, ex.: "(precisa 2.1 GB, livre 500 MB em /)").
+     Textos e limites em `sistema/etc/gsd/gsd.conf`.
+
+## Arquiteturas
+
+- **amd64** (PC/notebook Intel/AMD, UEFI e BIOS) e **arm64** (UEFI). Também roda em máquina virtual.
+- Celular Android: não dá boot em outro sistema; ver "Limitações".
+
+## Gerar a ISO
+
+Num Linux (mesma arquitetura da ISO), como root, com internet e ~25 GB livres:
+
+```sh
+sudo ./iso/construir-iso.sh            # cria build/gsd-amd64.iso (ou gsd-arm64.iso)
+sudo dd if=build/gsd-amd64.iso of=/dev/sdX bs=4M status=progress   # ou use o Ventoy
+```
+
+## Estrutura
+
+| Caminho | O que é |
+|---|---|
+| `sistema/usr/local/sbin/gsd-instalar-base` | instala a base do Gentoo no disco (live) |
+| `sistema/usr/local/bin/gsd-ondemand` | abre o programa; se faltar, instala e abre |
+| `sistema/usr/local/sbin/gsd-emerge` | ajudante root: confere espaço e roda o `emerge` |
+| `sistema/usr/local/bin/gsd-atalho` | ação do Ctrl+8 # |
+| `sistema/etc/gsd/sxhkdrc` | atalhos de teclado (sxhkd) |
+| `sistema/etc/gsd/cmdmap` | mapa comando → pacote (programas comuns) |
+| `sistema/etc/bash/bashrc.d/gsd.sh` | gancho "comando não encontrado" do bash |
+| `iso/construir-iso.sh` | gera a ISO live a partir do stage3 mais recente |
+| `tests/testar.sh` | testes (rodam em qualquer Linux, sem root) |
+
+## Testes
+
+```sh
+bash tests/testar.sh
+```
+
+## Limitações
+
+- A ISO ainda não foi gerada/testada em hardware real (o ambiente de desenvolvimento
+  não tinha acesso ao espelho do Gentoo). Os testes cobrem a lógica com `emerge`/`doas` falsos.
+- Programas sem versão binária no binhost oficial são compilados — pode demorar.
+- A instalação no disco apaga o disco escolhido inteiro (sem dual boot por enquanto).

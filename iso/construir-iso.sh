@@ -1,0 +1,114 @@
+#!/bin/bash
+# construir-iso.sh — gera a ISO "Gentoo Sob Demanda" (live XFCE leve) a partir do stage3 mais recente.
+# Uso (como root, em qualquer Linux x86_64 ou arm64 com internet, ~25 GB livres):
+#   sudo ./iso/construir-iso.sh [pasta_de_trabalho]
+# Resultado: <pasta>/gsd-<arch>.iso  (grave num pendrive com dd ou Ventoy)
+set -euo pipefail
+RAIZ_REPO=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC2034 # lido pelo comum.sh
+GSD_CONF="$RAIZ_REPO/sistema/etc/gsd/gsd.conf"
+# shellcheck source=../sistema/usr/local/lib/gsd/comum.sh
+. "$RAIZ_REPO/sistema/usr/local/lib/gsd/comum.sh"
+
+[ "$(id -u)" = 0 ] || gsd_morrer "rode como root"
+for f in wget gpg tar chroot mount; do command -v "$f" >/dev/null || gsd_morrer "falta o programa: $f"; done
+ARCH=$(gsd_arch) || gsd_morrer "arquitetura não suportada"
+TRAB=$(realpath -m "${1:-$RAIZ_REPO/build}")
+RFS="$TRAB/rootfs-$ARCH"
+mkdir -p "$TRAB"
+
+livre=$(gsd_livre_bytes "$TRAB")
+if [ "$livre" -lt $(( 25 * 1024 * 1024 * 1024 )) ]; then
+	gsd_sem_espaco "(para gerar a ISO precisa de 25 GB livres em $TRAB, tem $(gsd_humano "$livre"))"
+	exit 1
+fi
+
+desmontar() { for m in run dev sys proc mnt/saida; do umount -R "$RFS/$m" 2>/dev/null || true; done; }
+trap desmontar EXIT
+
+# 1. Stage3 mais recente, com assinatura conferida
+if [ ! -e "$RFS/etc/gentoo-release" ]; then
+	URL=$(gsd_url_stage3 "$ARCH") || gsd_morrer "não consegui achar o stage3 mais recente"
+	gsd_log "stage3: $URL"
+	cd "$TRAB"
+	wget -c "$URL" "$URL.asc"
+	gpg --auto-key-locate=clear,nodefault,wkd --locate-key releng@gentoo.org
+	gpg --verify "$(basename "$URL").asc" "$(basename "$URL")" || gsd_morrer "assinatura inválida"
+	mkdir -p "$RFS"
+	tar xpf "$(basename "$URL")" --xattrs-include='*.*' --numeric-owner -C "$RFS"
+fi
+
+# 2. Arquivos do GSD + marcador de live
+cp -a "$RAIZ_REPO/sistema/." "$RFS/"
+touch "$RFS/etc/gsd/live"
+cp -L /etc/resolv.conf "$RFS/etc/"
+mkdir -p "$RFS/etc/portage/binrepos.conf" "$RFS/etc/portage/package.use" "$RFS/etc/portage/package.license" "$RFS/mnt/saida"
+printf '[gentoobinhost]\npriority = 9999\nsync-uri = %s\n' "$(gsd_binhost "$ARCH")" >"$RFS/etc/portage/binrepos.conf/gentoobinhost.conf"
+grep -q '# --- GSD ---' "$RFS/etc/portage/make.conf" || cat >>"$RFS/etc/portage/make.conf" <<EOF
+
+# --- GSD ---
+MAKEOPTS="-j$(nproc)"
+FEATURES="\${FEATURES} getbinpkg binpkg-request-signature"
+ACCEPT_LICENSE="-* @FREE @BINARY-REDISTRIBUTABLE"
+USE="networkmanager"
+EOF
+echo "sys-kernel/linux-firmware linux-fw-redistributable" >"$RFS/etc/portage/package.license/gsd"
+
+mount --types proc /proc "$RFS/proc"
+mount --rbind /sys "$RFS/sys"; mount --make-rslave "$RFS/sys"
+mount --rbind /dev "$RFS/dev"; mount --make-rslave "$RFS/dev"
+mount --bind /run "$RFS/run"; mount --make-slave "$RFS/run"
+mount --bind "$TRAB" "$RFS/mnt/saida"
+
+case "$ARCH" in amd64) GRUB_PLAT="x86_64-efi i386-pc" ;; arm64) GRUB_PLAT="arm64-efi" ;; esac
+
+# 3. Dentro do chroot: pacotes do live, usuário, autologin, initramfs, squashfs e ISO
+cat >"$RFS/root/construir.sh" <<EOF
+set -euo pipefail
+source /etc/profile
+emerge-webrsync -q
+echo 'GRUB_PLATFORMS="$GRUB_PLAT"' >>/etc/portage/make.conf
+emerge --getbinpkg --noreplace --quiet-build=y --ask=n \
+	$GSD_PACOTES_BASE sys-kernel/dracut sys-fs/squashfs-tools dev-libs/libisoburn \
+	sys-fs/mtools sys-fs/dosfstools sys-apps/gptfdisk
+# usuário do live (sem senha, doas liberado para instalar)
+id gentoo >/dev/null 2>&1 || useradd -m -G wheel,audio,video,portage -s /bin/bash gentoo
+passwd -d gentoo
+printf 'permit nopass gentoo\n' >/etc/doas.conf; chmod 0400 /etc/doas.conf
+mkdir -p /etc/lightdm/lightdm.conf.d
+printf '[Seat:*]\nautologin-user=gentoo\nautologin-session=xfce\n' >/etc/lightdm/lightdm.conf.d/50-gsd-live.conf
+groupadd -f autologin; gpasswd -a gentoo autologin
+sed -i 's/^DISPLAYMANAGER=.*/DISPLAYMANAGER="lightdm"/' /etc/conf.d/display-manager
+for s in dbus elogind NetworkManager display-manager; do rc-update add \$s default || true; done
+echo "$GSD_LOCALE UTF-8" >>/etc/locale.gen; locale-gen; eselect locale set "$GSD_LOCALE" || true
+ln -sf "/usr/share/zoneinfo/$GSD_FUSO" /etc/localtime
+sed -i 's/^keymap=.*/keymap="$GSD_TECLADO_TTY"/' /etc/conf.d/keymaps
+# aviso na área de trabalho
+mkdir -p /home/gentoo/Desktop
+printf '[Desktop Entry]\nType=Application\nName=Instalar o Gentoo\nExec=gsd-atalho\nIcon=system-software-install\n' >/home/gentoo/Desktop/instalar-gentoo.desktop
+chmod +x /home/gentoo/Desktop/instalar-gentoo.desktop; chown -R gentoo:gentoo /home/gentoo
+# initramfs que sabe dar boot em live (squashfs)
+KVER=\$(ls /lib/modules | sort -V | tail -1)
+dracut --force --no-hostonly --add "dmsquash-live" --kver "\$KVER" /boot/initramfs-live.img
+# montar a árvore da ISO
+I=/mnt/saida/iso-$ARCH; rm -rf "\$I"; mkdir -p "\$I/boot/grub" "\$I/LiveOS"
+cp /usr/src/linux-\$KVER/arch/*/boot/bzImage "\$I/boot/vmlinuz" 2>/dev/null || cp "/boot/vmlinuz-\$KVER" "\$I/boot/vmlinuz"
+cp /boot/initramfs-live.img "\$I/boot/initramfs"
+cat >"\$I/boot/grub/grub.cfg" <<'G'
+set timeout=5
+menuentry "Gentoo Sob Demanda (live)" {
+	linux /boot/vmlinuz root=live:CDLABEL=GSD rd.live.image quiet
+	initrd /boot/initramfs
+}
+menuentry "Gentoo Sob Demanda (modo seguro)" {
+	linux /boot/vmlinuz root=live:CDLABEL=GSD rd.live.image nomodeset
+	initrd /boot/initramfs
+}
+G
+mksquashfs / "\$I/LiveOS/squashfs.img" -comp zstd -noappend -wildcards \
+	-e proc/* sys/* dev/* run/* tmp/* mnt/* var/tmp/* var/cache/distfiles/* var/cache/binpkgs/* root/construir.sh
+grub-mkrescue -o /mnt/saida/gsd-$ARCH.iso "\$I" -- -volid GSD
+EOF
+chroot "$RFS" /bin/bash /root/construir.sh
+rm -f "$RFS/root/construir.sh"
+gsd_log "ISO pronta: $TRAB/gsd-$ARCH.iso"
