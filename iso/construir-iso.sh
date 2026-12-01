@@ -1,6 +1,6 @@
 #!/bin/bash
 # construir-iso.sh — gera a ISO "Gentoo Sob Demanda" (live XFCE leve) a partir do stage3 mais recente.
-# Uso (como root, em qualquer Linux x86_64 ou arm64 com internet, ~25 GB livres):
+# Uso (como root, em qualquer Linux x86_64 ou arm64 com internet, ~16 GB livres):
 #   sudo ./iso/construir-iso.sh [pasta_de_trabalho]
 # Resultado: <pasta>/gsd-<arch>.iso  (grave num pendrive com dd ou Ventoy)
 set -euo pipefail
@@ -18,8 +18,10 @@ RFS="$TRAB/rootfs-$ARCH"
 mkdir -p "$TRAB"
 
 livre=$(gsd_livre_bytes "$TRAB")
-if [ "$livre" -lt $(( 25 * 1024 * 1024 * 1024 )) ]; then
-	gsd_sem_espaco "(para gerar a ISO precisa de 25 GB livres em $TRAB, tem $(gsd_humano "$livre"))"
+MIN_GB="${GSD_MIN_ISO_GB:-16}"
+gsd_log "espaço livre em $TRAB: $(gsd_humano "$livre") (mínimo ${MIN_GB} GB)"
+if [ "$livre" -lt $(( MIN_GB * 1024 * 1024 * 1024 )) ]; then
+	gsd_sem_espaco "(para gerar a ISO precisa de ${MIN_GB} GB livres em $TRAB, tem $(gsd_humano "$livre"))"
 	exit 1
 fi
 
@@ -36,6 +38,7 @@ if [ ! -e "$RFS/etc/gentoo-release" ]; then
 	gpg --verify "$(basename "$URL").asc" "$(basename "$URL")" || gsd_morrer "assinatura inválida"
 	mkdir -p "$RFS"
 	tar xpf "$(basename "$URL")" --xattrs-include='*.*' --numeric-owner -C "$RFS"
+	rm -f "$(basename "$URL")" "$(basename "$URL").asc"
 fi
 
 # 2. Arquivos do GSD + marcador de live
@@ -113,6 +116,7 @@ menuentry "Gentoo Sob Demanda (modo seguro)" {
 	initrd /boot/initramfs
 }
 G
+rm -rf /var/cache/binpkgs/* /var/cache/distfiles/* /var/tmp/portage
 mksquashfs / "\$I/LiveOS/squashfs.img" -comp xz -noappend -wildcards \
 	-e proc/* sys/* dev/* run/* tmp/* mnt/* var/tmp/* var/cache/distfiles/* var/cache/binpkgs/* root/construir.sh
 grub-mkrescue -o /mnt/saida/gsd-$ARCH.iso "\$I" -- -V GSD -iso-level 3

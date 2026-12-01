@@ -54,7 +54,25 @@ jobs:
           echo "Pasta de trabalho: $d"
 
       - name: Gerar a ISO (stage3 mais recente do Gentoo)
-        run: sudo ./iso/construir-iso.sh "${{ steps.pasta.outputs.dir }}"
+        run: |
+          set -o pipefail
+          echo "::notice title=Disco (${{ matrix.arch }})::$(df -h / /mnt 2>/dev/null | tr '\n' ' ')"
+          sudo ./iso/construir-iso.sh "${{ steps.pasta.outputs.dir }}" 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Mostrar o erro (anotações)
+        if: failure()
+        run: |
+          # o final do log vira anotações, para dar para ler o erro sem abrir o log inteiro
+          tail -n 120 "$RUNNER_TEMP/build.log" 2>/dev/null | grep -v '^\s*$' | tail -n 100 > "$RUNNER_TEMP/fim.log" || true
+          n=0
+          split -l 20 "$RUNNER_TEMP/fim.log" "$RUNNER_TEMP/parte."
+          for f in "$RUNNER_TEMP"/parte.*; do
+            [ -s "$f" ] || continue
+            n=$((n + 1))
+            msg=$(sed 's/%/%25/g' "$f" | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=Log ${{ matrix.arch }} parte $n::$msg"
+          done
+          [ "$n" -gt 0 ] || echo "::error title=Log ${{ matrix.arch }}::(sem log; falhou antes do script)"
 
       - name: Checksum
         run: |
