@@ -6,11 +6,11 @@ Sistema operacional live que **só instala o Gentoo mais recente** e vai instala
 ## Como funciona
 
 1. **Dá boot pelo pendrive** → área de trabalho XFCE leve (Gentoo live).
-2. **Ctrl+8 e depois #** → abre a instalação: escolhe o disco, usuário e senha.
-   O GSD baixa o **stage3 mais recente** do espelho oficial, confere a assinatura
-   do Gentoo e instala só a base (kernel, XFCE, rede, GRUB). OpenRC + binpkgs oficiais.
-3. **No Gentoo instalado**, Ctrl+8 e depois # **liga/desliga** a instalação sob demanda.
-   Ligada, qualquer programa que você tentar abrir e ainda não existe é instalado na hora:
+2. **A instalação abre sozinha** (e fica o ícone "Instalar o Gentoo" na área de trabalho):
+   escolhe o disco, usuário e senha. O GSD baixa o **stage3 mais recente** do espelho oficial,
+   confere a assinatura do Gentoo e instala só a base (kernel, XFCE, rede, GRUB). OpenRC + binpkgs oficiais.
+3. **No Gentoo instalado**, a instalação sob demanda fica **sempre ligada**: qualquer programa
+   que você tentar abrir e ainda não existe é instalado na hora e depois abre:
    - no terminal (`gimp`, `htop`, `git`...),
    - pelo Alt+F2 (caixa "Executar programa"),
    - pelos ícones do menu (Firefox, LibreOffice, GIMP, VLC, Thunderbird, VS Code).
@@ -19,6 +19,7 @@ Sistema operacional live que **só instala o Gentoo mais recente** e vai instala
    - **Conteúdo:** ESTOU SEM ESPAÇO PARA COLOCAR O GENTOO {e}
      (`{e}` vira o detalhe, ex.: "(precisa 2.1 GB, livre 500 MB em /)").
      Textos e limites em `sistema/etc/gsd/gsd.conf`.
+5. **Easter egg:** Ctrl+8 e depois # mostra uma mensagem secreta (texto em `gsd.conf`).
 
 ## Arquiteturas
 
@@ -41,7 +42,8 @@ sudo dd if=build/gsd-amd64.iso of=/dev/sdX bs=4M status=progress   # ou use o Ve
 | `sistema/usr/local/sbin/gsd-instalar-base` | instala a base do Gentoo no disco (live) |
 | `sistema/usr/local/bin/gsd-ondemand` | abre o programa; se faltar, instala e abre |
 | `sistema/usr/local/sbin/gsd-emerge` | ajudante root: confere espaço e roda o `emerge` |
-| `sistema/usr/local/bin/gsd-atalho` | ação do Ctrl+8 # |
+| `sistema/usr/local/bin/gsd-atalho` | easter egg do Ctrl+8 # |
+| `sistema/usr/local/bin/gsd-instalar` | abre a instalação (só no live) |
 | `sistema/etc/gsd/sxhkdrc` | atalhos de teclado (sxhkd) |
 | `sistema/etc/gsd/cmdmap` | mapa comando → pacote (programas comuns) |
 | `sistema/etc/bash/bashrc.d/gsd.sh` | gancho "comando não encontrado" do bash |

@@ -12,6 +12,8 @@ GSD_CONF="${GSD_CONF:-/etc/gsd/gsd.conf}"
 : "${GSD_MARGEM_MB:=512}"
 : "${GSD_SEM_ESPACO_TITULO:=SEM ESPAÇO}"
 : "${GSD_SEM_ESPACO_TEXTO:=ESTOU SEM ESPAÇO PARA COLOCAR O GENTOO {e}}"
+: "${GSD_SEGREDO_TITULO:=Segredo do Gentoo}"
+: "${GSD_SEGREDO_TEXTO:=Você achou o segredo do Gentoo!}"
 : "${GSD_CMDMAP:=/etc/gsd/cmdmap}"
 : "${GSD_REPO:=/var/db/repos/gentoo}"
 
@@ -141,6 +143,4 @@ gsd_resolver() { # comando
 
 gsd_atomo_valido() { [[ "$1" =~ ^[a-z0-9+_-]+/[A-Za-z0-9+_.-]+$ ]]; }
 
-gsd_estado_dir() { echo "${XDG_STATE_HOME:-$HOME/.local/state}/gsd"; }
-gsd_permitido() { [ -e "$(gsd_estado_dir)/permitido" ]; }
 gsd_e_live() { [ -e /etc/gsd/live ]; }

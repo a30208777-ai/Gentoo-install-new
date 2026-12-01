@@ -1,7 +1,7 @@
 #!/bin/bash
 # gsd-ondemand COMANDO [ARGS...]
 # Executa COMANDO; se ele ainda não existe, instala o pacote do Gentoo
-# que o fornece (se o usuário tiver permitido com Ctrl+8 e depois #) e executa.
+# que o fornece e executa (sempre ligado).
 set -u
 # shellcheck source=../lib/gsd/comum.sh
 . "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
@@ -17,11 +17,6 @@ if ! resolvido=$(gsd_resolver "$cmd"); then
 fi
 read -r atomo real <<<"$resolvido"
 command -v "$real" >/dev/null 2>&1 && exec "$real" "$@"
-
-if ! gsd_permitido; then
-	gsd_notificar "'$cmd' ainda não está instalado ($atomo). Aperte Ctrl+8 e depois # para permitir a instalação sob demanda."
-	exit 127
-fi
 
 gsd_notificar "Instalando $atomo para abrir '$cmd'..."
 saida=$(mktemp "${TMPDIR:-/tmp}/gsd-saida.XXXXXX")

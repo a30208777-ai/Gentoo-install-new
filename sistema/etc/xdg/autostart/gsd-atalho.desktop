@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Atalhos do Gentoo Sob Demanda
-Comment=Ctrl+8 e depois # para instalar/permitir
+Comment=Ctrl+8 e depois # (segredo) e Alt+F2
 Exec=sxhkd -c /etc/gsd/sxhkdrc
 NoDisplay=true
 X-GNOME-Autostart-enabled=true

@@ -1,0 +1,7 @@
+#!/bin/bash
+# gsd-instalar — abre a instalação do Gentoo (só no live; abre sozinha ao entrar).
+set -u
+# shellcheck source=../lib/gsd/comum.sh
+. "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
+gsd_e_live || exit 0
+exec doas -n env DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" /usr/local/sbin/gsd-instalar-base

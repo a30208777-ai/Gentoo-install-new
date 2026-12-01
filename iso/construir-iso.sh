@@ -85,8 +85,11 @@ ln -sf "/usr/share/zoneinfo/$GSD_FUSO" /etc/localtime
 sed -i 's/^keymap=.*/keymap="$GSD_TECLADO_TTY"/' /etc/conf.d/keymaps
 # aviso na área de trabalho
 mkdir -p /home/gentoo/Desktop
-printf '[Desktop Entry]\nType=Application\nName=Instalar o Gentoo\nExec=gsd-atalho\nIcon=system-software-install\n' >/home/gentoo/Desktop/instalar-gentoo.desktop
-chmod +x /home/gentoo/Desktop/instalar-gentoo.desktop; chown -R gentoo:gentoo /home/gentoo
+printf '[Desktop Entry]\nType=Application\nName=Instalar o Gentoo\nExec=gsd-instalar\nIcon=system-software-install\n' >/home/gentoo/Desktop/instalar-gentoo.desktop
+chmod +x /home/gentoo/Desktop/instalar-gentoo.desktop
+# a instalação abre sozinha ao entrar no live
+printf '[Desktop Entry]\nType=Application\nName=Instalar o Gentoo\nExec=gsd-instalar\nNoDisplay=true\n' >/etc/xdg/autostart/gsd-instalar.desktop
+chown -R gentoo:gentoo /home/gentoo
 # initramfs que sabe dar boot em live (squashfs)
 KVER=\$(ls /lib/modules | sort -V | tail -1)
 dracut --force --no-hostonly --add "dmsquash-live" --kver "\$KVER" /boot/initramfs-live.img

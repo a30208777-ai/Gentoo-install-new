@@ -73,11 +73,9 @@ chmod +x "$B/doas" "$B/emerge"
 OD="$R/sistema/usr/local/bin/gsd-ondemand"
 export PATH="$B:/usr/bin:/bin" DISPLAY='' WAYLAND_DISPLAY=''
 
-saida=$("$OD" gimp foto.png 2>&1); rc=$?
-[ $rc = 127 ] && [[ "$saida" == *"Ctrl+8 e depois #"* ]] && ok "sem permissão: pede Ctrl+8 #" || falha "sem permissão ($rc): $saida"
-
-GSD_LIB="$GSD_LIB" "$R/sistema/usr/local/bin/gsd-atalho" 2>/dev/null
-[ -e "$XDG_STATE_HOME/gsd/permitido" ] && ok "Ctrl+8 # permite" || falha "Ctrl+8 # não permitiu"
+saida=$("$R/sistema/usr/local/bin/gsd-atalho" 2>&1)
+[[ "$saida" == *"Segredo do Gentoo"*"Você achou o segredo"* ]] && [ ! -e "$B/gimp" ] &&
+	ok "Ctrl+8 # mostra a mensagem secreta (sem instalar nada)" || falha "easter egg: $saida"
 
 saida=$(FAKE_KIB=999,999,999 "$OD" gimp foto.png 2>&1); rc=$?
 [[ "$saida" == *"ESTOU SEM ESPAÇO PARA COLOCAR O GENTOO (precisa"* ]] && [ ! -e "$B/gimp" ] &&
@@ -88,8 +86,8 @@ igual "instala e abre o programa" "$saida" "gimp rodando: foto.png"
 saida=$("$OD" gimp outra.png 2>/dev/null)
 igual "segunda vez abre direto" "$saida" "gimp rodando: outra.png"
 
-GSD_LIB="$GSD_LIB" "$R/sistema/usr/local/bin/gsd-atalho" 2>/dev/null
-[ ! -e "$XDG_STATE_HOME/gsd/permitido" ] && ok "Ctrl+8 # de novo desliga" || falha "não desligou"
+saida=$("$R/sistema/usr/local/bin/gsd-instalar" 2>&1); rc=$?
+[ $rc = 0 ] && [ -z "$saida" ] && ok "instalador não abre fora do live" || falha "gsd-instalar fora do live ($rc): $saida"
 
 # --- gancho do bash ---
 saida=$(GSD_SEM_GANCHO=1 bash -c ". '$R/sistema/etc/bash/bashrc.d/gsd.sh'; comandoquenaoexiste" 2>&1); rc=$?

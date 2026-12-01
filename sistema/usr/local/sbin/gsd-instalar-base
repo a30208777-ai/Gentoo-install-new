@@ -186,6 +186,6 @@ fi
 
 umount -R "$ALVO" || true
 if perguntar --question --title="Gentoo instalado" \
-	--text="Gentoo instalado! Reiniciar agora? Depois de entrar, aperte Ctrl+8 e depois # para permitir instalar programas sob demanda."; then
+	--text="Gentoo instalado! Reiniciar agora? Depois é só usar: o que faltar, o Gentoo instala na hora."; then
 	reboot
 fi

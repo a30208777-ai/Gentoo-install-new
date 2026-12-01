@@ -1,22 +1,6 @@
 #!/bin/bash
-# gsd-atalho — executado quando o usuário aperta Ctrl+8 e depois #.
-#   No live:              abre a instalação do Gentoo no disco.
-#   No Gentoo instalado:  liga/desliga a permissão de instalar sob demanda.
+# gsd-atalho — easter egg: Ctrl+8 e depois # mostra a mensagem secreta.
 set -u
 # shellcheck source=../lib/gsd/comum.sh
 . "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
-
-if gsd_e_live; then
-	exec doas -n env DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" \
-		/usr/local/sbin/gsd-instalar-base
-fi
-
-dir=$(gsd_estado_dir)
-mkdir -p "$dir"
-if gsd_permitido; then
-	rm -f "$dir/permitido"
-	gsd_notificar "Instalação sob demanda DESLIGADA."
-else
-	: >"$dir/permitido"
-	gsd_notificar "Instalação sob demanda PERMITIDA. Abra qualquer programa e o Gentoo instala na hora."
-fi
+gsd_avisar "$GSD_SEGREDO_TITULO" "$GSD_SEGREDO_TEXTO"
