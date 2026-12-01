@@ -117,7 +117,11 @@ menuentry "Gentoo Sob Demanda (modo seguro)" {
 }
 G
 rm -rf /var/cache/binpkgs/* /var/cache/distfiles/* /var/tmp/portage
-mksquashfs / "\$I/LiveOS/squashfs.img" -comp xz -noappend -wildcards \
+# squashfs-tools já vem no stage3 sem xz: reinstala com a opção nova; se não der, usa gzip
+emerge --oneshot --newuse --getbinpkg --quiet-build=y --ask=n sys-fs/squashfs-tools || true
+COMP=gzip; mksquashfs -help 2>&1 | grep -qw xz && COMP=xz
+echo "compressão do squashfs: \$COMP"
+mksquashfs / "\$I/LiveOS/squashfs.img" -comp "\$COMP" -noappend -wildcards \
 	-e proc/* sys/* dev/* run/* tmp/* mnt/* var/tmp/* var/cache/distfiles/* var/cache/binpkgs/* root/construir.sh
 grub-mkrescue -o /mnt/saida/gsd-$ARCH.iso "\$I" -- -V GSD -iso-level 3
 EOF
