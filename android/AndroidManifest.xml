@@ -7,11 +7,19 @@
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- extractNativeLibs: o QEMU vai como lib*.so e precisa ser extraído para poder executar.
+         usesCleartextTraffic: só para o websocket local (127.0.0.1) entre o noVNC e o QEMU. -->
     <application
         android:label="Baixador GSD"
         android:icon="@android:drawable/stat_sys_download_done"
         android:theme="@android:style/Theme.Material.Light.DarkActionBar"
+        android:extractNativeLibs="true"
+        android:usesCleartextTraffic="true"
+        android:largeHeap="true"
         android:allowBackup="false">
         <activity
             android:name=".MainActivity"
@@ -22,5 +30,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".VmActivity"
+            android:exported="false"
+            android:label="Gentoo Sob Demanda"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize" />
+        <service
+            android:name=".VmService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Máquina virtual QEMU que o usuário ligou e está usando (Gentoo Sob Demanda)" />
+        </service>
     </application>
 </manifest>

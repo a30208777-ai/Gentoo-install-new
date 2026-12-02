@@ -3,7 +3,7 @@ name: Publicar ISOs e APK
 on:
   push:
     branches: [main, "ccr-*"]
-    paths: ["android/**", ".github/workflows/publicar.yml"]
+    paths: ["android/**", "nuvem/**", ".github/workflows/publicar.yml"]
   workflow_dispatch:
 
 permissions:
@@ -29,13 +29,24 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Testes da escolha da ISO
-        run: bash android/testar.sh
+      - name: Ferramentas
+        run: |
+          sudo apt-get install -y -qq patchelf >/dev/null
+          python3 -m pip install -q -r nuvem/requirements.txt pytest
+      - name: Testes (API gsd-nuvem e app)
+        run: |
+          (cd nuvem && python3 -m pytest -q test_app.py)
+          bash android/testar.sh
+      - name: QEMU para Android (Termux, arm64) e noVNC
+        run: bash android/qemu/preparar.sh "$RUNNER_TEMP/extras"
       - name: Montar o APK
         env:
           GSD_VERSAO_CODIGO: ${{ github.run_number }}
           GSD_VERSAO_NOME: ${{ env.VERSAO }}.${{ github.run_number }}
-        run: bash android/construir-apk.sh "$RUNNER_TEMP/apk"
+          GSD_EXTRAS: ${{ runner.temp }}/extras
+        run: |
+          bash android/construir-apk.sh "$RUNNER_TEMP/apk"
+          unzip -l "$RUNNER_TEMP/apk/gsd-baixador.apk" | tail -1
       - uses: actions/upload-artifact@v4
         with:
           name: gsd-baixador-apk

@@ -15,6 +15,8 @@ LAMBDA="$BT/core-lambda-stubs.jar"
 [ -f "$LAMBDA" ] || { echo "faltou $LAMBDA" >&2; exit 1; }
 echo "build-tools: $BT"
 echo "plataforma:  $JAR"
+# QEMU (jniLibs) e noVNC/firmware (assets), preparados por qemu/preparar.sh; opcionais
+EXTRAS="${GSD_EXTRAS:-$A/build-qemu}"
 VCODE="${GSD_VERSAO_CODIGO:-1}"
 VNOME="${GSD_VERSAO_NOME:-1.0}"
 
@@ -25,9 +27,19 @@ javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath "$JAR:$LAMBDA" 
 	-d "$OUT/classes" "${fontes[@]}"
 mapfile -t classes < <(find "$OUT/classes" -name '*.class')
 "$BT/d8" --release --min-api 24 --lib "$JAR" --output "$OUT/dex" "${classes[@]}"
+ASSETS=()
+[ -d "$EXTRAS/assets" ] && ASSETS=(-A "$EXTRAS/assets")
 "$BT/aapt2" link -o "$OUT/base.apk" --manifest "$A/AndroidManifest.xml" -I "$JAR" \
-	--version-code "$VCODE" --version-name "$VNOME"
+	--version-code "$VCODE" --version-name "$VNOME" "${ASSETS[@]}"
 (cd "$OUT/dex" && zip -q -X "$OUT/base.apk" classes.dex)
+if [ -d "$EXTRAS/jniLibs" ]; then
+	mkdir -p "$OUT/nativo/lib"
+	cp -r "$EXTRAS/jniLibs/." "$OUT/nativo/lib/"
+	(cd "$OUT/nativo" && zip -q -X -r "$OUT/base.apk" lib)
+	echo "bibliotecas nativas: $(find "$OUT/nativo/lib" -name '*.so' | wc -l)"
+else
+	echo "AVISO: sem $EXTRAS/jniLibs — o APK vai sem o QEMU (a máquina virtual não liga)" >&2
+fi
 "$BT/zipalign" -f -p 4 "$OUT/base.apk" "$OUT/alinhado.apk"
 
 KS="${GSD_KEYSTORE:-$OUT/chave.jks}"

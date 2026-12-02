@@ -16,9 +16,11 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.StatFs;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -54,6 +56,10 @@ public class MainActivity extends Activity {
     private ProgressBar barra;
     private Button cancelar, salvar, atualizar;
     private boolean acompanhando;
+    private TextView vmInfo, nuvemInfo;
+    private ProgressBar barraNuvem;
+    private Button ligar, verTela, desligarVm, enviarNuvem, baixarNuvem;
+    private volatile boolean ocupadoNuvem;
 
     // ---------- tela ----------
 
@@ -96,6 +102,38 @@ public class MainActivity extends Activity {
         raiz.addView(salvar);
         raiz.addView(atualizar);
 
+        TextView tVm = texto("Máquina virtual (usa a RAM e a CPU deste celular)", 18);
+        tVm.setTypeface(Typeface.DEFAULT_BOLD);
+        tVm.setPadding(0, m * 2, 0, m / 2);
+        raiz.addView(tVm);
+        vmInfo = texto("", 14);
+        raiz.addView(vmInfo);
+        ligar = botao("Ligar o Gentoo", v -> ligarVm());
+        verTela = botao("Ver a tela do Gentoo", v -> startActivity(new Intent(this, VmActivity.class)));
+        desligarVm = botao("Desligar a máquina virtual", v -> {
+            VmService.desligar();
+            h.postDelayed(this::atualizarVm, 1500);
+        });
+        raiz.addView(ligar);
+        raiz.addView(verTela);
+        raiz.addView(desligarVm);
+
+        TextView tN = texto("Nuvem (seu disco virtual, uma pasta só sua)", 18);
+        tN.setTypeface(Typeface.DEFAULT_BOLD);
+        tN.setPadding(0, m * 2, 0, m / 2);
+        raiz.addView(tN);
+        nuvemInfo = texto("", 14);
+        raiz.addView(nuvemInfo);
+        barraNuvem = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        barraNuvem.setMax(1000);
+        barraNuvem.setVisibility(View.GONE);
+        raiz.addView(barraNuvem);
+        raiz.addView(botao("Conta da nuvem (servidor, usuário e token)", v -> configurarNuvem()));
+        enviarNuvem = botao("Enviar o disco para a nuvem", v -> enviarDisco(false));
+        baixarNuvem = botao("Baixar o disco da nuvem", v -> baixarDisco());
+        raiz.addView(enviarNuvem);
+        raiz.addView(baixarNuvem);
+
         ScrollView sv = new ScrollView(this);
         sv.addView(raiz);
         setContentView(sv);
@@ -109,6 +147,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (prefs.contains("ids")) acompanhar();
+        atualizarVm();
     }
 
     @Override
@@ -486,11 +525,9 @@ public class MainActivity extends Activity {
                 }
                 out.flush();
                 h.post(() -> {
-                    //noinspection ResultOfMethodCallIgnored
-                    origem.delete(); // libera o espaço: a ISO agora está no destino
-                    prefs.edit().remove("pronta").apply();
+                    // a cópia do app continua: é dela que a máquina virtual dá boot
                     barra.setVisibility(View.GONE);
-                    status.setText("ISO salva! Pode gravar no pendrive (Ventoy/Rufus) ou usar numa máquina virtual.");
+                    status.setText("ISO salva! Pode gravar no pendrive (Ventoy/Rufus). A cópia do app fica para a máquina virtual.");
                     atualizarBotoes();
                 });
             } catch (IOException e) {
@@ -506,5 +543,256 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    // ---------- máquina virtual (QEMU dentro do APK) ----------
+
+    private boolean celularArm64() {
+        for (String abi : Build.SUPPORTED_ABIS) if ("arm64-v8a".equals(abi)) return true;
+        return false;
+    }
+
+    /** A ISO que a máquina virtual usa: a arm64 baixada pelo app (o QEMU do APK é arm64). */
+    private File isoVm() {
+        File f = new File(pasta(), "gsd-arm64.iso");
+        return f.exists() && !prefs.contains("ids") ? f : null;
+    }
+
+    private void atualizarVm() {
+        if (vmInfo == null) return;
+        boolean rodando = VmService.rodando();
+        File disco = VmService.disco(this);
+        long mem = Maquina.memoriaMb(ram());
+        int cpus = Maquina.nucleos(Runtime.getRuntime().availableProcessors());
+        StringBuilder t = new StringBuilder();
+        if (!celularArm64()) {
+            t.append("Este celular não é ARM64: a máquina virtual do app não roda nele.");
+        } else {
+            t.append(rodando ? "● Ligada" : "○ Desligada")
+                    .append(String.format(Locale.ROOT, " · %d MB de memória · %d núcleo(s)", mem, cpus));
+            t.append("\nISO: ").append(isoVm() != null ? "gsd-arm64.iso" : "baixe a gsd-arm64.iso acima");
+            t.append("\nDisco: ").append(disco.exists() ? Escolha.humano(disco.length()) + " usados" : "ainda não criado");
+        }
+        vmInfo.setText(t);
+        ligar.setVisibility(rodando ? View.GONE : View.VISIBLE);
+        ligar.setEnabled(celularArm64());
+        verTela.setVisibility(rodando ? View.VISIBLE : View.GONE);
+        desligarVm.setVisibility(rodando ? View.VISIBLE : View.GONE);
+        enviarNuvem.setEnabled(!rodando && !ocupadoNuvem && disco.exists());
+        baixarNuvem.setEnabled(!rodando && !ocupadoNuvem);
+        String servidor = prefs.getString("nuvem_url", "");
+        nuvemInfo.setText(servidor.isEmpty() ? "Configure a conta da nuvem para guardar o seu disco."
+                : "Conta: " + prefs.getString("nuvem_usuario", "?") + " em " + servidor
+                + (rodando ? "\nDesligue a máquina virtual para enviar ou baixar o disco." : ""));
+    }
+
+    private void ligarVm() {
+        if (VmService.rodando()) {
+            startActivity(new Intent(this, VmActivity.class));
+            return;
+        }
+        File iso = isoVm();
+        File disco = VmService.disco(this);
+        if (iso == null && !disco.exists()) {
+            erro("Baixe primeiro a ISO gsd-arm64.iso (lá em cima) para instalar o Gentoo no disco virtual.");
+            return;
+        }
+        long livre = new StatFs(VmService.pastaVm(this).getPath()).getAvailableBytes();
+        if (livre < 2L * 1024 * 1024 * 1024) {
+            semEspaco("(o disco virtual precisa de pelo menos 2.0 GB livres no celular, livre "
+                    + Escolha.humano(livre) + ")");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+        }
+        Intent i = new Intent(this, VmService.class)
+                .putExtra(VmService.EXTRA_MEM, Maquina.memoriaMb(ram()))
+                .putExtra(VmService.EXTRA_CPUS, Maquina.nucleos(Runtime.getRuntime().availableProcessors()));
+        if (iso != null) i.putExtra(VmService.EXTRA_ISO, iso.getPath());
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+        else startService(i);
+        startActivity(new Intent(this, VmActivity.class));
+    }
+
+    // ---------- nuvem (API gsd-nuvem no Render -> Supabase) ----------
+
+    private void configurarNuvem() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(16), dp(8), dp(16), 0);
+        EditText url = new EditText(this);
+        url.setHint("Servidor");
+        url.setText(prefs.getString("nuvem_url", "https://gsd-nuvem.onrender.com"));
+        EditText usuario = new EditText(this);
+        usuario.setHint("Usuário (como no GSD_TOKENS do Render)");
+        usuario.setText(prefs.getString("nuvem_usuario", ""));
+        EditText token = new EditText(this);
+        token.setHint("Token");
+        token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        token.setText(prefs.getString("nuvem_token", ""));
+        l.addView(url);
+        l.addView(usuario);
+        l.addView(token);
+        new AlertDialog.Builder(this)
+                .setTitle("Conta da nuvem")
+                .setView(l)
+                .setPositiveButton("Salvar", (d, w) -> {
+                    prefs.edit().putString("nuvem_url", url.getText().toString().trim())
+                            .putString("nuvem_usuario", usuario.getText().toString().trim())
+                            .putString("nuvem_token", token.getText().toString().trim()).apply();
+                    atualizarVm();
+                    verNuvem();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private NuvemCliente nuvem() {
+        String url = prefs.getString("nuvem_url", "");
+        String token = prefs.getString("nuvem_token", "");
+        if (url.isEmpty() || token.isEmpty()) {
+            configurarNuvem();
+            return null;
+        }
+        return new NuvemCliente(url, token);
+    }
+
+    private void verNuvem() {
+        NuvemCliente n = nuvem();
+        if (n == null) return;
+        nuvemInfo.setText("Conectando na nuvem (o servidor grátis pode levar ~1 min para acordar)...");
+        new Thread(() -> {
+            try {
+                org.json.JSONObject e = n.estado();
+                String t = e.optBoolean("existe")
+                        ? "Disco na nuvem: " + Escolha.humano(e.getJSONObject("disco").getLong("tamanho"))
+                        + " (versão " + e.getJSONObject("disco").getLong("versao") + ")"
+                        : "Ainda não há disco seu na nuvem.";
+                String livre = "Espaço livre na nuvem: " + Escolha.humano(e.optLong("livre"));
+                h.post(() -> nuvemInfo.setText(t + "\n" + livre));
+            } catch (Exception ex) {
+                h.post(() -> nuvemInfo.setText("Nuvem: " + ex.getMessage()));
+            }
+        }).start();
+    }
+
+    private NuvemCliente.Progresso progressoNuvem() {
+        final long[] ultimo = {0};
+        return (fase, feito, total) -> {
+            long agora = System.currentTimeMillis();
+            if (agora - ultimo[0] < 300 && feito < total) return;
+            ultimo[0] = agora;
+            h.post(() -> {
+                barraNuvem.setProgress((int) (1000 * feito / Math.max(1, total)));
+                nuvemInfo.setText(fase + ": " + Escolha.humano(feito) + " de " + Escolha.humano(total));
+            });
+        };
+    }
+
+    private void comecarNuvem() {
+        ocupadoNuvem = true;
+        barraNuvem.setVisibility(View.VISIBLE);
+        barraNuvem.setProgress(0);
+        atualizarVm();
+    }
+
+    private void terminarNuvem(String msg) {
+        ocupadoNuvem = false;
+        barraNuvem.setVisibility(View.GONE);
+        atualizarVm();
+        if (msg != null) nuvemInfo.setText(msg);
+    }
+
+    private void enviarDisco(boolean substituir) {
+        if (VmService.rodando()) {
+            erro("Desligue a máquina virtual antes de enviar o disco (senão ele vai pela metade).");
+            return;
+        }
+        NuvemCliente n = nuvem();
+        if (n == null) return;
+        File disco = VmService.disco(this);
+        File envio = new File(getCacheDir(), "envio.qcow2");
+        long livre = new StatFs(getCacheDir().getPath()).getAvailableBytes();
+        if (livre < disco.length() + 256L * 1024 * 1024) {
+            semEspaco("(para comprimir o disco precisa de " + Escolha.humano(disco.length())
+                    + " livres no celular, livre " + Escolha.humano(livre) + ")");
+            return;
+        }
+        comecarNuvem();
+        nuvemInfo.setText("Comprimindo o disco...");
+        new Thread(() -> {
+            try {
+                File libs = new File(getApplicationInfo().nativeLibraryDir);
+                //noinspection ResultOfMethodCallIgnored
+                envio.delete();
+                VmService.executar(Maquina.comprimir(new File(libs, "libqemu_img.so"), disco, envio), libs);
+                n.enviar(envio, NuvemCliente.PARTE_PADRAO, substituir, progressoNuvem());
+                h.post(() -> terminarNuvem("Disco enviado para a nuvem (" + Escolha.humano(envio.length()) + ")."));
+            } catch (NuvemCliente.SemEspaco e) {
+                h.post(() -> {
+                    terminarNuvem(null);
+                    if (e.cabeSemOAntigo) {
+                        new AlertDialog.Builder(this)
+                                .setTitle("SEM ESPAÇO")
+                                .setMessage(Escolha.textoSemEspaco(e.detalhe)
+                                        + "\n\nCabe se apagar o disco antigo da nuvem. Apagar e enviar este?")
+                                .setPositiveButton("Apagar e enviar", (d, w) -> enviarDisco(true))
+                                .setNegativeButton("Cancelar", null)
+                                .show();
+                    } else {
+                        semEspaco(e.detalhe);
+                    }
+                });
+            } catch (Exception e) {
+                h.post(() -> {
+                    terminarNuvem(null);
+                    erro("Não consegui enviar o disco: " + e.getMessage());
+                });
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                envio.delete();
+            }
+        }).start();
+    }
+
+    private void baixarDisco() {
+        if (VmService.rodando()) {
+            erro("Desligue a máquina virtual antes de trocar o disco.");
+            return;
+        }
+        NuvemCliente n = nuvem();
+        if (n == null) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Baixar o disco da nuvem")
+                .setMessage("O disco virtual deste celular será trocado pelo da nuvem. Continuar?")
+                .setPositiveButton("Baixar", (d, w) -> {
+                    comecarNuvem();
+                    nuvemInfo.setText("Conectando na nuvem...");
+                    new Thread(() -> {
+                        try {
+                            long tam = n.estado().getJSONObject("disco").getLong("tamanho");
+                            long livre = new StatFs(VmService.pastaVm(this).getPath()).getAvailableBytes();
+                            if (livre < tam + 256L * 1024 * 1024) {
+                                h.post(() -> {
+                                    terminarNuvem(null);
+                                    semEspaco("(o disco da nuvem tem " + Escolha.humano(tam)
+                                            + ", livre no celular " + Escolha.humano(livre) + ")");
+                                });
+                                return;
+                            }
+                            n.baixar(VmService.disco(this), progressoNuvem());
+                            h.post(() -> terminarNuvem("Disco da nuvem baixado e conferido (SHA-256)."));
+                        } catch (Exception e) {
+                            h.post(() -> {
+                                terminarNuvem(null);
+                                erro("Não consegui baixar o disco: " + e.getMessage());
+                            });
+                        }
+                    }).start();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 }

@@ -115,7 +115,7 @@ def criar_app(banco=None, tokens=None, cota=None):
 
     @app.before_request
     def autenticar():
-        if request.endpoint in ("saude", None):
+        if request.endpoint in ("saude", None) or str(request.endpoint).startswith("publico_"):
             return None
         token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
         for usuario, t in tokens.items():
