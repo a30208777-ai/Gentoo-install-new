@@ -30,7 +30,7 @@ mapfile -t classes < <(find "$OUT/classes" -name '*.class')
 ASSETS=()
 [ -d "$EXTRAS/assets" ] && ASSETS=(-A "$EXTRAS/assets")
 "$BT/aapt2" link -o "$OUT/base.apk" --manifest "$A/AndroidManifest.xml" -I "$JAR" \
-	--version-code "$VCODE" --version-name "$VNOME" "${ASSETS[@]}"
+	--version-code "$VCODE" --version-name "$VNOME" --replace-version "${ASSETS[@]}"
 (cd "$OUT/dex" && zip -q -X "$OUT/base.apk" classes.dex)
 if [ -d "$EXTRAS/jniLibs" ]; then
 	mkdir -p "$OUT/nativo/lib"
