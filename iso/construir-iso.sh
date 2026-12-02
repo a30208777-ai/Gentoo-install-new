@@ -25,7 +25,7 @@ if [ "$livre" -lt $(( MIN_GB * 1024 * 1024 * 1024 )) ]; then
 	exit 1
 fi
 
-desmontar() { for m in run dev sys proc mnt/saida; do umount -R "$RFS/$m" 2>/dev/null || true; done; }
+desmontar() { for m in mnt/raiz-live run dev sys proc mnt/saida; do umount -R "$RFS/$m" 2>/dev/null || true; done; }
 trap desmontar EXIT
 
 # 1. Stage3 mais recente, com assinatura conferida
@@ -121,9 +121,12 @@ rm -rf /var/cache/binpkgs/* /var/cache/distfiles/* /var/tmp/portage
 emerge --oneshot --newuse --getbinpkg --quiet-build=y --ask=n sys-fs/squashfs-tools || true
 COMP=gzip; mksquashfs -help 2>&1 | grep -qw xz && COMP=xz
 echo "compressão do squashfs: \$COMP"
-mksquashfs / "\$I/LiveOS/squashfs.img" -comp "\$COMP" -noappend -wildcards \
-	-e proc/* sys/* dev/* run/* tmp/* mnt/* var/tmp/* var/cache/distfiles/* var/cache/binpkgs/* root/construir.sh
-grub-mkrescue -o /mnt/saida/gsd-$ARCH.iso "\$I" -- -V GSD -iso-level 3
+# comprime uma visão "limpa" da raiz (bind sem /proc, /sys, /dev e /run montados)
+mkdir -p /mnt/raiz-live; mount --bind / /mnt/raiz-live
+mksquashfs /mnt/raiz-live "\$I/LiveOS/squashfs.img" -comp "\$COMP" -noappend -wildcards \
+	-e 'mnt/*' 'tmp/*' 'var/tmp/*' 'var/cache/distfiles/*' 'var/cache/binpkgs/*' root/construir.sh
+umount /mnt/raiz-live
+grub-mkrescue -o /mnt/saida/gsd-$ARCH.iso "\$I" -- -volid GSD -compliance iso_9660_level=3
 EOF
 chroot "$RFS" /bin/bash /root/construir.sh
 rm -f "$RFS/root/construir.sh"
