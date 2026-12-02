@@ -39,6 +39,22 @@ Sistema operacional live que **só instala o Gentoo mais recente** e vai instala
 - **amd64** (PC/notebook Intel/AMD, UEFI e BIOS) e **arm64** (UEFI). Também roda em máquina virtual.
 - Celular Android: não dá boot em outro sistema; ver "Limitações".
 
+## Baixar (Android)
+
+Instale o **`gsd-baixador.apk`** da [última release](../../releases/latest). O app:
+
+- vê o processador do celular (ARM64 → `gsd-arm64.iso`, x86_64 → `gsd-amd64.iso`; 32 bits → nenhuma serve),
+  a memória e o espaço livre, e recomenda a ISO certa explicando o motivo;
+- baixa as partes pelo gerenciador de downloads do Android (continua com o app fechado),
+  junta e confere o SHA-256;
+- se faltar espaço, mostra a tela **SEM ESPAÇO**;
+- no fim, salva a ISO onde você quiser (Downloads, pendrive OTG...).
+
+As ISOs passam de 2 GB (limite de arquivo da Release do GitHub), por isso ficam em partes
+de 1,9 GB com um índice `gsd-isos.json`. Código em `android/` (Java puro, sem Gradle):
+`android/testar.sh` testa a escolha; `android/construir-apk.sh` monta o APK com o SDK do Android.
+O workflow `publicar.yml` publica a release e o APK.
+
 ## Gerar a ISO
 
 Num Linux (mesma arquitetura da ISO), como root, com internet e ~25 GB livres:

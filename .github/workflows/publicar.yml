@@ -1,0 +1,130 @@
+name: Publicar ISOs e APK
+
+on:
+  push:
+    branches: [main, "ccr-*"]
+    paths: ["android/**", ".github/workflows/publicar.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  # execução do "Gerar ISO" que fez as ISOs desta versão
+  ISO_RUN_ID: "46779186047"
+  TAG: "gsd-2026.12.02"
+  VERSAO: "2026.12.02"
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Testes da escolha da ISO
+        run: bash android/testar.sh
+      - name: Montar o APK
+        env:
+          GSD_VERSAO_CODIGO: ${{ github.run_number }}
+          GSD_VERSAO_NOME: ${{ env.VERSAO }}.${{ github.run_number }}
+        run: bash android/construir-apk.sh "$RUNNER_TEMP/apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gsd-baixador-apk
+          path: ${{ runner.temp }}/apk/gsd-baixador.apk
+          if-no-files-found: error
+
+  release:
+    needs: apk
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: A release já existe?
+        id: existe
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "sim=1" >>"$GITHUB_OUTPUT"; else echo "sim=0" >>"$GITHUB_OUTPUT"; fi
+
+      - name: Baixar as ISOs da execução ${{ env.ISO_RUN_ID }}
+        if: steps.existe.outputs.sim == '0'
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ env.ISO_RUN_ID }}
+          github-token: ${{ github.token }}
+          pattern: gsd-*-iso
+          path: isos
+
+      - name: Conferir, dividir em partes (< 2 GB) e gerar o índice
+        if: steps.existe.outputs.sim == '0'
+        run: |
+          set -euo pipefail
+          mkdir -p publicar
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          for arch in amd64 arm64; do
+            d="isos/gsd-${arch}-iso"
+            (cd "$d" && sha256sum -c "gsd-${arch}.iso.sha256")
+            split -b 1900M -d -a 3 --numeric-suffixes=1 "$d/gsd-${arch}.iso" "publicar/gsd-${arch}.iso.part"
+            cp "$d/gsd-${arch}.iso.sha256" publicar/
+            stat -c %s "$d/gsd-${arch}.iso" >"publicar/.tamanho-${arch}"
+            rm -f "$d/gsd-${arch}.iso"
+          done
+          python3 - "$base" "$VERSAO" <<'PY'
+          import json, os, sys
+          base, versao = sys.argv[1], sys.argv[2]
+          info = {
+              "amd64": ("BIOS e UEFI", "PC Intel/AMD de 64 bits."),
+              "arm64": ("UEFI", "Placas e máquinas virtuais ARM64 com UEFI."),
+          }
+          isos = []
+          for arch in ("amd64", "arm64"):
+              nome = f"gsd-{arch}.iso"
+              sha = open(f"publicar/{nome}.sha256").read().split()[0]
+              partes = sorted(f for f in os.listdir("publicar") if f.startswith(nome + ".part"))
+              isos.append({
+                  "arch": arch, "nome": nome, "sha256": sha,
+                  "tamanho": int(open(f"publicar/.tamanho-{arch}").read()),
+                  "boot": info[arch][0], "descricao": info[arch][1],
+                  "partes": [{"url": f"{base}/{p}", "tamanho": os.path.getsize(f"publicar/{p}")} for p in partes],
+              })
+          json.dump({"versao": versao, "isos": isos}, open("publicar/gsd-isos.json", "w"), ensure_ascii=False, indent=1)
+          PY
+          rm -f publicar/.tamanho-*
+          cat publicar/gsd-isos.json
+          ls -lh publicar
+
+      - name: Criar a release
+        if: steps.existe.outputs.sim == '0'
+        run: |
+          cat >notas.md <<EOF
+          Gentoo Sob Demanda ${VERSAO} — Gentoo (stage3 mais recente) + XFCE, instalação sob demanda.
+
+          **Jeito fácil (Android):** instale o \`gsd-baixador.apk\`. Ele vê qual ISO serve para o celular,
+          baixa as partes, junta e confere o SHA-256.
+
+          **Manual:** as ISOs passam de 2 GB (limite do GitHub), então vêm em partes. Baixe todas as partes
+          de uma ISO e junte:
+          - Linux/macOS: \`cat gsd-amd64.iso.part* > gsd-amd64.iso && sha256sum -c gsd-amd64.iso.sha256\`
+          - Windows: \`copy /b gsd-amd64.iso.part001+gsd-amd64.iso.part002 gsd-amd64.iso\`
+
+          Ainda não testadas em hardware real.
+          EOF
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Gentoo Sob Demanda ${VERSAO}" \
+            --notes-file notas.md --latest publicar/*
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gsd-baixador-apk
+          path: apk
+
+      - name: Publicar o APK na release
+        run: gh release upload "$TAG" apk/gsd-baixador.apk --clobber
