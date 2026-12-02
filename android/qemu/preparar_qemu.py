@@ -1,81 +1,30 @@
 #!/usr/bin/env python3
-"""Baixa o QEMU para Android (arm64) do repositório oficial do Termux e prepara para ir dentro do APK.
+"""Prepara o QEMU de um Termux já instalado (arm64) para ir dentro do APK.
 
-- resolve as dependências (Depends) a partir do índice Packages
-- extrai qemu-system-aarch64 e qemu-img + todas as bibliotecas .so
+O QEMU vem do Termux oficial: o preparar.sh instala os pacotes com o próprio `pkg`
+dentro da imagem Docker oficial (termux/termux-docker) e passa a pasta usr/ para cá.
+
+- pega qemu-system-aarch64 e qemu-img + as bibliotecas .so que eles usam
 - renomeia tudo para lib*.so (o Android só extrai e deixa executar arquivos assim em jniLibs)
   e corrige SONAME/NEEDED com o patchelf
 - copia o firmware UEFI (edk2) para assets/qemu
 - confere que toda dependência (NEEDED) é atendida pelo pacote ou pelo próprio Android
 
-Uso: preparar_qemu.py PASTA_ANDROID   (cria PASTA/jniLibs/arm64-v8a e PASTA/assets/qemu)
-Precisa de: python3, dpkg-deb, patchelf, readelf, internet.
+Uso: preparar_qemu.py PREFIXO_TERMUX PASTA_SAIDA [VERSOES.txt]
+     (cria PASTA_SAIDA/jniLibs/arm64-v8a e PASTA_SAIDA/assets/qemu)
+Precisa de: python3, patchelf, readelf.
 """
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
-import urllib.request
 
-REPO = os.environ.get("TERMUX_REPO", "https://packages-cf.termux.dev/apt/termux-main")
-ARCH = "aarch64"
-RAIZ = ["qemu-system-aarch64-headless", "qemu-utils"]
 BINARIOS = {"qemu-system-aarch64": "libqemu_system_aarch64.so", "qemu-img": "libqemu_img.so"}
-# pacotes que não trazem nada útil para rodar o QEMU dentro do app
-IGNORAR = {"termux-tools", "termux-exec", "termux-keyring", "termux-licenses", "dash", "bash",
-           "coreutils", "command-not-found", "ca-certificates", "resolv-conf", "libandroid-support-static"}
 # bibliotecas que o próprio Android fornece
 SISTEMA = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so", "libEGL.so",
            "libGLESv2.so", "libvulkan.so", "libnativewindow.so", "libmediandk.so", "libOpenSLES.so"}
 FIRMWARE = ["edk2-aarch64-code.fd", "edk2-arm-vars.fd", "efi-virtio.rom"]
-
-
-def baixar(url, destino=None):
-    with urllib.request.urlopen(url, timeout=120) as r:
-        dados = r.read()
-    if destino:
-        with open(destino, "wb") as f:
-            f.write(dados)
-    return dados
-
-
-def indice():
-    texto = baixar(f"{REPO}/dists/stable/main/binary-{ARCH}/Packages").decode()
-    pacotes = {}
-    for bloco in texto.split("\n\n"):
-        campos = {}
-        for linha in bloco.splitlines():
-            m = re.match(r"^([\w-]+):\s*(.*)$", linha)
-            if m:
-                campos[m.group(1)] = m.group(2)
-        if "Package" in campos:
-            pacotes[campos["Package"]] = campos
-    # "Provides" (ex.: libc++ provê libc++_shared)
-    provedores = {}
-    for nome, c in pacotes.items():
-        for p in filter(None, (x.strip().split(" ")[0] for x in c.get("Provides", "").split(","))):
-            provedores.setdefault(p, nome)
-    return pacotes, provedores
-
-
-def resolver(pacotes, provedores):
-    vistos, fila = [], list(RAIZ)
-    while fila:
-        p = fila.pop(0)
-        p = p if p in pacotes else provedores.get(p, p)
-        if p in vistos or p in IGNORAR:
-            continue
-        if p not in pacotes:
-            raise SystemExit(f"pacote não encontrado no índice do Termux: {p}")
-        vistos.append(p)
-        for dep in pacotes[p].get("Depends", "").split(","):
-            alternativa = dep.split("|")[0].strip()
-            nome = alternativa.split(" ")[0].split("(")[0].strip()
-            if nome:
-                fila.append(nome)
-    return vistos
 
 
 def elf(caminho):
@@ -100,29 +49,19 @@ def nome_android(soname):
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (3, 4):
         raise SystemExit(__doc__)
-    saida = os.path.abspath(sys.argv[1])
+    usr = os.path.abspath(sys.argv[1])
+    saida = os.path.abspath(sys.argv[2])
+    versoes = open(sys.argv[3]).read().splitlines() if len(sys.argv) == 4 else []
     libs_dir = os.path.join(saida, "jniLibs", "arm64-v8a")
     fw_dir = os.path.join(saida, "assets", "qemu")
     for d in (libs_dir, fw_dir):
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
-
-    pacotes, provedores = indice()
-    lista = resolver(pacotes, provedores)
-    print(f"{len(lista)} pacotes:", " ".join(lista))
-
-    tmp = tempfile.mkdtemp(prefix="qemu-termux-")
-    raiz = os.path.join(tmp, "raiz")
-    os.makedirs(raiz)
-    versoes = []
-    for p in lista:
-        deb = os.path.join(tmp, p + ".deb")
-        baixar(f"{REPO}/{pacotes[p]['Filename']}", deb)
-        subprocess.run(["dpkg-deb", "-x", deb, raiz], check=True)
-        versoes.append(f"{p} {pacotes[p].get('Version', '?')}")
-    usr = os.path.join(raiz, "data/data/com.termux/files/usr")
+    for b in BINARIOS:
+        if not os.path.isfile(os.path.join(usr, "bin", b)):
+            raise SystemExit(f"{b} não está em {usr}/bin (o pkg install funcionou?)")
 
     # 1. bibliotecas: arquivos reais (sem symlink), indexados pelo SONAME
     por_soname = {}
