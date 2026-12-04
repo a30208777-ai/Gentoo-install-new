@@ -7,7 +7,9 @@ from urllib.parse import parse_qs
 # um Codespace antigo em outra branch (sem .devcontainer): o app tem que ignorar
 estado = {"consultas": 0, "vistas": 0, "codespaces": [
     {"name": "velho-outra-branch", "state": "Available", "created_at": "2026-12-05T09:00:00Z",
-     "git_status": {"ref": "branch-sem-devcontainer"}}]}
+     "git_status": {"ref": "branch-sem-devcontainer"}, "devcontainer_path": None},
+    {"name": "velho-main", "state": "Shutdown", "created_at": "2026-12-04T09:00:00Z",
+     "git_status": {"ref": "main", "has_uncommitted_changes": True}, "devcontainer_path": None}]}
 TOKEN = "gho_falso123"
 
 
@@ -53,7 +55,7 @@ class H(BaseHTTPRequestHandler):
             d = json.loads(corpo)
             assert d["ref"] == "main" and d["machine"] == "basicLinux32gb"
             cs = {"name": "gsd-abc123", "state": "Provisioning", "created_at": "2026-12-04T10:00:00Z",
-                  "git_status": {"ref": "main"},
+                  "git_status": {"ref": "main"}, "devcontainer_path": d.get("devcontainer_path"),
                   "machine": {"name": "basicLinux32gb", "display_name": "2 cores"}}
             estado["codespaces"].append(cs)
             return self.resp(201, cs)
@@ -66,6 +68,15 @@ class H(BaseHTTPRequestHandler):
             cs["state"] = "Shutdown"
             return self.resp(202, cs)
         self.resp(404, {"message": "Not Found"})
+
+    def do_DELETE(self):
+        if not self.autorizado():
+            return self.resp(401, {"message": "Bad credentials"})
+        nome = self.path.split("/")[3]
+        estado["codespaces"] = [c for c in estado["codespaces"] if c["name"] != nome]
+        self.send_response(202)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_GET(self):
         if not self.autorizado():

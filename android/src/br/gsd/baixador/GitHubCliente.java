@@ -25,6 +25,7 @@ public final class GitHubCliente {
     public static final String REF = "main";
     /** Porta do start.py dentro do Codespace. */
     public static final int PORTA = 8090;
+    public static final String DEVCONTAINER = ".devcontainer/devcontainer.json";
     static final String ESCOPO = "codespace";
 
     private final String api;   // https://api.github.com
@@ -213,12 +214,16 @@ public final class GitHubCliente {
     // ---------- Codespaces ----------
 
     public static final class Codespace {
-        public final String nome, estado, maquina, web, branch;
+        public final String nome, estado, maquina, web, branch, devcontainer;
+        /** Há arquivos alterados ou commits não enviados dentro do Codespace (perde se apagar). */
+        public final boolean alteracoes;
 
         Codespace(JSONObject o) throws JSONException {
             nome = o.getString("name");
             JSONObject git = o.optJSONObject("git_status");
             branch = git == null ? "" : git.optString("ref", "");
+            alteracoes = git != null && (git.optBoolean("has_uncommitted_changes") || git.optBoolean("has_unpushed_changes"));
+            devcontainer = o.isNull("devcontainer_path") ? "" : o.optString("devcontainer_path", "");
             estado = o.optString("state", "?");
             JSONObject m = o.optJSONObject("machine");
             maquina = m == null ? "?" : m.optString("display_name", m.optString("name", "?"));
@@ -232,6 +237,11 @@ public final class GitHubCliente {
 
         public boolean disponivel() {
             return "Available".equals(estado);
+        }
+
+        /** Criado com o .devcontainer do projeto (instala o QEMU e liga a ISO toda vez que liga)? */
+        public boolean configurado() {
+            return DEVCONTAINER.equals(devcontainer);
         }
     }
 
@@ -265,7 +275,7 @@ public final class GitHubCliente {
     public Codespace criarCodespace(String maquina) throws IOException {
         try {
             JSONObject corpo = new JSONObject().put("ref", REF).put("machine", maquina)
-                    .put("devcontainer_path", ".devcontainer/devcontainer.json");
+                    .put("devcontainer_path", DEVCONTAINER);
             Resposta r = pedir("POST", api + "/repos/" + DONO + "/" + REPO + "/codespaces",
                     corpo.toString(), "application/json", true);
             if (r.codigo != 201 && r.codigo != 202) throw erro("o GitHub não criou o Codespace", r);
@@ -290,6 +300,12 @@ public final class GitHubCliente {
         if (r.codigo == 402) throw new IOException("acabou a cota grátis de Codespaces deste mês");
         if (r.codigo != 200 && r.codigo != 202 && r.codigo != 304 && r.codigo != 409) throw erro("não consegui ligar o Codespace", r);
         return ver(nome);
+    }
+
+    /** Apaga o Codespace (o disco do Gentoo que estava nele vai junto). */
+    public void apagar(String nome) throws IOException {
+        Resposta r = pedir("DELETE", api + "/user/codespaces/" + nome, null, null, true);
+        if (r.codigo != 202 && r.codigo != 200 && r.codigo != 204 && r.codigo != 404) throw erro("não consegui apagar o Codespace", r);
     }
 
     public void desligar(String nome) throws IOException {

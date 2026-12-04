@@ -21,9 +21,14 @@ public class TesteGitHub {
 
         GitHubCliente gh = new GitHubCliente(base, base, t.token);
         ok(gh.usuario().equals("arthur-teste"), "lê o usuário");
-        ok(gh.acharCodespace() == null, "ignora Codespace de outra branch (sem o .devcontainer)");
+        GitHubCliente.Codespace velho = gh.acharCodespace();
+        ok(velho != null && velho.nome.equals("velho-main"), "ignora Codespace de outra branch, acha o da main");
+        ok(!velho.configurado() && velho.alteracoes, "percebe que o da main foi criado sem o .devcontainer (e tem alterações)");
+        gh.apagar(velho.nome);
+        ok(gh.acharCodespace() == null, "apaga o Codespace antigo");
         GitHubCliente.Codespace cs = gh.criarCodespace("basicLinux32gb");
-        ok(cs.nome.equals("gsd-abc123") && !cs.disponivel() && cs.branch.equals("main"), "cria o Codespace na main");
+        ok(cs.nome.equals("gsd-abc123") && !cs.disponivel() && cs.branch.equals("main") && cs.configurado(),
+                "cria o Codespace na main, já configurado");
         ok(cs.urlTela().equals("https://gsd-abc123-8090.app.github.dev/"), "URL da tela (porta 8090)");
         int voltas = 0;
         while (!cs.disponivel() && voltas++ < 5) cs = gh.ver(cs.nome);
