@@ -147,10 +147,38 @@ def achar_iso(arch, explicita):
     return None
 
 
-def baixar_iso(arch, pasta):
-    """Baixa a ISO da release pública (em partes), junta e confere o SHA-256."""
+def ler_indice():
     with urllib.request.urlopen(INDICE, timeout=60) as r:
-        indice = json.load(r)
+        return json.load(r)
+
+
+def atualizar_iso(arch, pasta):
+    """Deixa em PASTA a ISO mais nova da release: só baixa se o SHA-256 mudou (ou se falta)."""
+    os.makedirs(pasta, exist_ok=True)
+    nome = f"gsd-{arch}.iso"
+    local, marca = os.path.join(pasta, nome), os.path.join(pasta, nome + ".sha256-local")
+    try:
+        indice = ler_indice()
+    except OSError as e:
+        if os.path.isfile(local):
+            print(f"sem acesso ao índice ({e}); usando a ISO que já está aqui")
+            return local
+        raise SystemExit(f"não consegui ler o índice das ISOs: {e}")
+    iso = next((i for i in indice["isos"] if i["arch"] == arch), None)
+    if not iso:
+        raise SystemExit(f"a release não tem ISO para {arch}")
+    if os.path.isfile(local) and os.path.isfile(marca) and open(marca).read().strip() == iso["sha256"]:
+        print(f"ISO em dia ({nome}, versão {indice.get('versao', '?')})")
+        return local
+    print(f"ISO nova na release (versão {indice.get('versao', '?')}): baixando")
+    if os.path.isfile(local):
+        os.remove(local)  # libera o espaço antes de baixar a nova
+    return baixar_iso(arch, pasta, indice)
+
+
+def baixar_iso(arch, pasta, indice=None):
+    """Baixa a ISO da release pública (em partes), junta e confere o SHA-256."""
+    indice = indice or ler_indice()
     iso = next((i for i in indice["isos"] if i["arch"] == arch), None)
     if not iso:
         raise SystemExit(f"a release não tem ISO para {arch}")
@@ -174,6 +202,8 @@ def baixar_iso(arch, pasta):
         os.remove(destino + ".baixando")
         raise SystemExit("a ISO baixada veio corrompida (SHA-256 diferente); rode de novo")
     os.replace(destino + ".baixando", destino)
+    with open(destino + ".sha256-local", "w") as f:
+        f.write(iso["sha256"] + "\n")
     return destino
 
 
@@ -660,6 +690,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Liga a ISO do Gentoo Sob Demanda e mostra no navegador (toque + teclado).")
     ap.add_argument("--iso", help="caminho da ISO (padrão: procura gsd-<arch>.iso)")
     ap.add_argument("--baixar", action="store_true", help="baixa a ISO da release se não achar")
+    ap.add_argument("--atualizar", metavar="PASTA",
+                    help="mantém em PASTA a ISO mais nova da release (baixa de novo só se mudou)")
     ap.add_argument("--disco", default=os.path.expanduser("~/gsd/disco.qcow2"), help="disco virtual (criado se faltar)")
     ap.add_argument("--tamanho-disco", type=int, default=64, help="tamanho máximo do disco em GB (cresce sob demanda)")
     ap.add_argument("--mem", type=int, default=memoria_mb(), help="memória da máquina em MB")
@@ -681,7 +713,7 @@ def main(argv=None):
 
     iso = None
     if not a.sem_iso:
-        iso = achar_iso(arch, a.iso)
+        iso = atualizar_iso(arch, a.atualizar) if a.atualizar else achar_iso(arch, a.iso)
         if not iso and a.baixar:
             iso = baixar_iso(arch, os.getcwd())
         if not iso and not os.path.exists(a.disco):

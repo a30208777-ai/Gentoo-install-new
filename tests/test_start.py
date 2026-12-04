@@ -66,6 +66,34 @@ class TesteComando(unittest.TestCase):
         self.assertTrue(1024 <= m <= 4096 and m % 256 == 0)
 
 
+class TesteAtualizarIso(unittest.TestCase):
+    def test_so_baixa_quando_a_release_muda(self):
+        import tempfile
+        pasta = tempfile.mkdtemp()
+        baixadas = []
+        indice = {"versao": "1", "isos": [{"arch": "amd64", "nome": "gsd-amd64.iso", "sha256": "a" * 64}]}
+
+        def falso_baixar(arch, p, ind=None):
+            baixadas.append(ind["isos"][0]["sha256"])
+            destino = os.path.join(p, "gsd-amd64.iso")
+            open(destino, "w").write("iso")
+            open(destino + ".sha256-local", "w").write(ind["isos"][0]["sha256"] + "\n")
+            return destino
+
+        orig = (start.ler_indice, start.baixar_iso)
+        start.ler_indice, start.baixar_iso = (lambda: indice), falso_baixar
+        try:
+            start.atualizar_iso("amd64", pasta)          # 1ª vez: baixa
+            start.atualizar_iso("amd64", pasta)          # igual: não baixa
+            indice["isos"][0]["sha256"] = "b" * 64       # release nova
+            start.atualizar_iso("amd64", pasta)          # baixa de novo
+            start.ler_indice = lambda: (_ for _ in ()).throw(OSError("sem rede"))
+            self.assertTrue(start.atualizar_iso("amd64", pasta).endswith("gsd-amd64.iso"))  # sem rede: usa a local
+        finally:
+            start.ler_indice, start.baixar_iso = orig
+        self.assertEqual(baixadas, ["a" * 64, "b" * 64])
+
+
 class VncFalso(threading.Thread):
     """Servidor RFB mínimo: 4x2, manda um frame Raw e guarda o que o cliente envia."""
 

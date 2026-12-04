@@ -15,10 +15,18 @@ if [ ! -f "$J" ]; then
 fi
 S="$A/src/br/gsd/baixador"
 javac -nowarn -encoding UTF-8 -cp "$J" -d "$T" "$S/Escolha.java" "$S/Maquina.java" "$S/NuvemCliente.java" \
-	"$A/teste/TesteEscolha.java" "$A/teste/TesteMaquina.java" "$A/teste/TesteNuvem.java"
+	"$S/GitHubCliente.java" "$A/teste/TesteEscolha.java" "$A/teste/TesteMaquina.java" "$A/teste/TesteNuvem.java" \
+	"$A/teste/br/gsd/baixador/TesteGitHub.java"
 JV=(java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$J:$T")
 "${JV[@]}" TesteEscolha
 "${JV[@]}" TesteMaquina
+
+# GitHub falso (device flow + Codespaces)
+python3 "$A/teste/github_falso.py" 8766 >"$T/gh.log" 2>&1 &
+GH=$!
+for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8766/user && break; sleep 0.3; done
+"${JV[@]}" br.gsd.baixador.TesteGitHub http://127.0.0.1:8766 || { kill "$GH"; exit 1; }
+kill "$GH"
 
 PY="${PYTHON:-python3}"
 if "$PY" -c 'import flask, requests' 2>/dev/null; then

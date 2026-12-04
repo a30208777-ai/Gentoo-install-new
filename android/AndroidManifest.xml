@@ -36,6 +36,11 @@
             android:label="Gentoo Sob Demanda"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize" />
+        <activity
+            android:name=".NavegadorActivity"
+            android:exported="false"
+            android:label="GitHub"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize" />
         <service
             android:name=".VmService"
             android:exported="false"

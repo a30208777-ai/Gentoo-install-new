@@ -74,6 +74,20 @@ python start.py --gravar quadros  # também salva cada frame como PNG
 - Usa metade da RAM (1 a 4 GB) e até 4 núcleos; disco virtual em `~/gsd/disco.qcow2`.
 - A página só escuta em 127.0.0.1 (só o próprio aparelho acessa).
 
+## Rodar no Codespace pelo app (GitHub)
+
+No app **Baixador GSD**, parte "Codespace (GitHub)":
+
+1. **Conectar ao GitHub**: o app mostra um código (login pelo *device flow*); você entra no GitHub,
+   cola o código e autoriza o acesso a Codespaces. Precisa do **Client ID** de um OAuth App
+   (github.com/settings/developers → New OAuth App → marque *Enable Device Flow*).
+2. **Ligar o Gentoo no Codespace**: o app acha (ou cria) o seu Codespace deste repositório e liga.
+   A cada vez que ele liga, `.devcontainer/iniciar.sh` faz `git pull`, baixa a ISO **só se a release
+   mudou** (`start.py --atualizar`) e inicia o `start.py` na porta 8090.
+3. A tela abre num navegador interno do app (porta **privada**: só você, logado no GitHub, acessa).
+
+Máquina de 2 ou 4 núcleos (a de 4 gasta a cota grátis de Codespaces 2x mais rápido).
+
 ## Gerar a ISO
 
 Num Linux (mesma arquitetura da ISO), como root, com internet e ~25 GB livres:

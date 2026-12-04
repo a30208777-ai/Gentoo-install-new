@@ -60,6 +60,12 @@ public class MainActivity extends Activity {
     private ProgressBar barraNuvem;
     private Button ligar, verTela, desligarVm, enviarNuvem, baixarNuvem;
     private volatile boolean ocupadoNuvem;
+    private TextView csInfo;
+    private Button conectarGh, ligarCs, desligarCs, maquinaCs;
+    private volatile boolean ocupadoCs;
+
+    /** Client ID do OAuth App do GitHub (com "Device Flow" ligado). Público; vazio = o app pergunta. */
+    static final String GITHUB_CLIENT_ID = "";
 
     // ---------- tela ----------
 
@@ -118,6 +124,21 @@ public class MainActivity extends Activity {
         raiz.addView(verTela);
         raiz.addView(desligarVm);
 
+        TextView tCs = texto("Codespace (GitHub): o Gentoo roda na nuvem do GitHub", 18);
+        tCs.setTypeface(Typeface.DEFAULT_BOLD);
+        tCs.setPadding(0, m * 2, 0, m / 2);
+        raiz.addView(tCs);
+        csInfo = texto("", 14);
+        raiz.addView(csInfo);
+        conectarGh = botao("Conectar ao GitHub", v -> conectarGitHub());
+        maquinaCs = botao("", v -> trocarMaquina());
+        ligarCs = botao("Ligar o Gentoo no Codespace", v -> ligarCodespace());
+        desligarCs = botao("Desligar o Codespace", v -> desligarCodespace());
+        raiz.addView(conectarGh);
+        raiz.addView(maquinaCs);
+        raiz.addView(ligarCs);
+        raiz.addView(desligarCs);
+
         TextView tN = texto("Nuvem (seu disco virtual, uma pasta só sua)", 18);
         tN.setTypeface(Typeface.DEFAULT_BOLD);
         tN.setPadding(0, m * 2, 0, m / 2);
@@ -148,6 +169,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if (prefs.contains("ids")) acompanhar();
         atualizarVm();
+        atualizarCs();
     }
 
     @Override
@@ -794,5 +816,202 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Cancelar", null)
                 .show();
+    }
+
+    // ---------- Codespace no GitHub (o Gentoo roda lá; se atualiza toda vez que liga) ----------
+
+    private String tokenGh() {
+        return prefs.getString("gh_token", "");
+    }
+
+    private String maquina() {
+        return prefs.getString("gh_maquina", "basicLinux32gb");
+    }
+
+    private void atualizarCs() {
+        if (csInfo == null) return;
+        boolean conectado = !tokenGh().isEmpty();
+        String usuario = prefs.getString("gh_usuario", "");
+        boolean quatro = "standardLinux32gb".equals(maquina());
+        conectarGh.setText(conectado ? "Conectado como " + usuario + " (toque para sair)" : "Conectar ao GitHub");
+        maquinaCs.setText(quatro ? "Máquina: 4 núcleos (gasta a cota grátis 2x mais rápido)" : "Máquina: 2 núcleos (econômica)");
+        ligarCs.setEnabled(conectado && !ocupadoCs);
+        desligarCs.setEnabled(conectado && !ocupadoCs);
+        maquinaCs.setEnabled(!ocupadoCs);
+        if (!ocupadoCs) {
+            String cs = prefs.getString("gh_codespace", "");
+            csInfo.setText(!conectado ? "Conecte sua conta do GitHub: o app cria um Codespace que liga a ISO "
+                    + "e se atualiza toda vez que liga (código e ISO mais novos)."
+                    : cs.isEmpty() ? "Ainda não há Codespace: \"Ligar\" cria um."
+                    : "Codespace: " + cs);
+        }
+    }
+
+    private void trocarMaquina() {
+        prefs.edit().putString("gh_maquina",
+                "standardLinux32gb".equals(maquina()) ? "basicLinux32gb" : "standardLinux32gb").apply();
+        atualizarCs();
+    }
+
+    private void clientId(java.util.function.Consumer<String> seguir) {
+        String id = prefs.getString("gh_client_id", GITHUB_CLIENT_ID);
+        if (!id.isEmpty()) {
+            seguir.accept(id);
+            return;
+        }
+        EditText e = new EditText(this);
+        e.setHint("Client ID do OAuth App (Ov23...)");
+        new AlertDialog.Builder(this)
+                .setTitle("Client ID do GitHub")
+                .setMessage("Crie um OAuth App em github.com/settings/developers com \"Enable Device Flow\" "
+                        + "marcado e cole aqui o Client ID (não é segredo).")
+                .setView(e)
+                .setPositiveButton("Salvar", (d, w) -> {
+                    String v = e.getText().toString().trim();
+                    if (v.isEmpty()) return;
+                    prefs.edit().putString("gh_client_id", v).apply();
+                    seguir.accept(v);
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void abrirNavegador(String url, boolean tela) {
+        startActivity(new Intent(this, NavegadorActivity.class)
+                .putExtra(NavegadorActivity.EXTRA_URL, url).putExtra(NavegadorActivity.EXTRA_TELA, tela));
+    }
+
+    private void conectarGitHub() {
+        if (!tokenGh().isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Sair do GitHub?")
+                    .setMessage("O app esquece o acesso. (Para revogar de vez: github.com/settings/applications)")
+                    .setPositiveButton("Sair", (d, w) -> {
+                        prefs.edit().remove("gh_token").remove("gh_usuario").remove("gh_codespace").apply();
+                        atualizarCs();
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+            return;
+        }
+        clientId(id -> {
+            csInfo.setText("Pedindo o código ao GitHub...");
+            new Thread(() -> {
+                try {
+                    GitHubCliente gh = new GitHubCliente(null);
+                    GitHubCliente.Codigo c = gh.pedirCodigo(id);
+                    h.post(() -> mostrarCodigo(c));
+                    long fim = System.currentTimeMillis() + c.expiraEm * 1000L;
+                    int espera = c.intervalo;
+                    while (System.currentTimeMillis() < fim) {
+                        Thread.sleep(espera * 1000L);
+                        GitHubCliente.Token t = gh.consultarToken(id, c);
+                        if (t.token != null) {
+                            String usuario = new GitHubCliente(t.token).usuario();
+                            prefs.edit().putString("gh_token", t.token).putString("gh_usuario", usuario).apply();
+                            h.post(() -> {
+                                atualizarCs();
+                                Toast("Conectado ao GitHub como " + usuario);
+                            });
+                            return;
+                        }
+                        espera = t.novoIntervalo;
+                    }
+                    throw new java.io.IOException("o código expirou; toque em Conectar de novo");
+                } catch (Exception e) {
+                    h.post(() -> {
+                        atualizarCs();
+                        erro("Não conectou ao GitHub: " + e.getMessage());
+                    });
+                }
+            }).start();
+        });
+    }
+
+    private void Toast(String s) {
+        android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    private void mostrarCodigo(GitHubCliente.Codigo c) {
+        android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        cb.setPrimaryClip(android.content.ClipData.newPlainText("código do GitHub", c.usuario));
+        csInfo.setText("Código: " + c.usuario + " (copiado). Esperando você confirmar no GitHub...");
+        new AlertDialog.Builder(this)
+                .setTitle("Conectar ao GitHub")
+                .setMessage("Seu código:\n\n" + c.usuario + "\n\n(já está copiado). No GitHub, entre na sua conta, "
+                        + "cole o código e autorize o acesso a Codespaces. Depois volte aqui.")
+                .setPositiveButton("Abrir o GitHub", (d, w) -> abrirNavegador(c.url, false))
+                .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    private void ligarCodespace() {
+        String token = tokenGh();
+        if (token.isEmpty()) return;
+        ocupadoCs = true;
+        atualizarCs();
+        csInfo.setText("Procurando o seu Codespace...");
+        new Thread(() -> {
+            try {
+                GitHubCliente gh = new GitHubCliente(token);
+                GitHubCliente.Codespace cs = gh.acharCodespace();
+                if (cs == null) {
+                    h.post(() -> csInfo.setText("Criando o Codespace (a primeira vez demora alguns minutos)..."));
+                    cs = gh.criarCodespace(maquina());
+                }
+                final String nome = cs.nome;
+                prefs.edit().putString("gh_codespace", nome).apply();
+                long fim = System.currentTimeMillis() + 15 * 60_000L;
+                boolean pediuLigar = false;
+                while (!cs.disponivel()) {
+                    if (System.currentTimeMillis() > fim) throw new java.io.IOException("o Codespace demorou demais para ligar");
+                    if (!pediuLigar && ("Shutdown".equals(cs.estado) || "ShuttingDown".equals(cs.estado))) {
+                        cs = gh.ligar(nome);
+                        pediuLigar = true;
+                    }
+                    final String est = cs.estado;
+                    h.post(() -> csInfo.setText("Codespace " + nome + ": " + est + "..."));
+                    Thread.sleep(5000);
+                    cs = gh.ver(nome);
+                }
+                final String url = cs.urlTela();
+                h.post(() -> {
+                    ocupadoCs = false;
+                    atualizarCs();
+                    csInfo.setText("Codespace ligado. A cada vez que liga ele atualiza o código e a ISO "
+                            + "(a 1ª vez baixa 2,8 GB) e abre a tela.");
+                    abrirNavegador(url, true);
+                });
+            } catch (Exception e) {
+                h.post(() -> {
+                    ocupadoCs = false;
+                    atualizarCs();
+                    erro("Codespace: " + e.getMessage());
+                });
+            }
+        }).start();
+    }
+
+    private void desligarCodespace() {
+        String nome = prefs.getString("gh_codespace", "");
+        if (nome.isEmpty()) return;
+        ocupadoCs = true;
+        atualizarCs();
+        new Thread(() -> {
+            try {
+                new GitHubCliente(tokenGh()).desligar(nome);
+                h.post(() -> {
+                    ocupadoCs = false;
+                    atualizarCs();
+                    csInfo.setText("Codespace desligado (o disco do Gentoo fica guardado nele).");
+                });
+            } catch (Exception e) {
+                h.post(() -> {
+                    ocupadoCs = false;
+                    atualizarCs();
+                    erro("Codespace: " + e.getMessage());
+                });
+            }
+        }).start();
     }
 }
