@@ -4,7 +4,7 @@
   "name": "Gentoo Sob Demanda",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
   "hostRequirements": { "cpus": 2, "memory": "8gb", "storage": "32gb" },
-  "onCreateCommand": "sudo apt-get update -q && sudo apt-get install -y -q qemu-system-x86 qemu-utils python3",
+  "onCreateCommand": "sudo apt-get update -q && sudo apt-get install -y -q qemu-system-x86 qemu-utils python3 python-is-python3",
   "postStartCommand": "bash .devcontainer/iniciar.sh",
   "forwardPorts": [8090],
   "portsAttributes": {
