@@ -22,7 +22,7 @@ public final class GitHubCliente {
     public static final String DONO = "a30208777-ai";
     public static final String REPO = "Gentoo-install-new";
     /** Branch de onde o Codespace nasce (tem o .devcontainer e o start.py). */
-    public static final String REF = "ccr-0fdee57a-sxutd6";
+    public static final String REF = "main";
     /** Porta do start.py dentro do Codespace. */
     public static final int PORTA = 8090;
     static final String ESCOPO = "codespace";
@@ -213,10 +213,12 @@ public final class GitHubCliente {
     // ---------- Codespaces ----------
 
     public static final class Codespace {
-        public final String nome, estado, maquina, web;
+        public final String nome, estado, maquina, web, branch;
 
         Codespace(JSONObject o) throws JSONException {
             nome = o.getString("name");
+            JSONObject git = o.optJSONObject("git_status");
+            branch = git == null ? "" : git.optString("ref", "");
             estado = o.optString("state", "?");
             JSONObject m = o.optJSONObject("machine");
             maquina = m == null ? "?" : m.optString("display_name", m.optString("name", "?"));
@@ -233,7 +235,8 @@ public final class GitHubCliente {
         }
     }
 
-    /** O Codespace do Gentoo Sob Demanda deste usuário (o mais recente do repositório), ou null. */
+    /** O Codespace do Gentoo Sob Demanda deste usuário (o mais recente do repositório na branch REF), ou null.
+     *  Codespaces de outras branches são ignorados: lá não há o .devcontainer que liga a ISO. */
     public Codespace acharCodespace() throws IOException {
         Resposta r = pedir("GET", api + "/repos/" + DONO + "/" + REPO + "/codespaces?per_page=100", null, null, true);
         if (r.codigo == 404) return null;
@@ -244,6 +247,8 @@ public final class GitHubCliente {
             String data = "";
             for (int i = 0; i < lista.length(); i++) {
                 JSONObject o = lista.getJSONObject(i);
+                JSONObject git = o.optJSONObject("git_status");
+                if (git == null || !REF.equals(git.optString("ref"))) continue;
                 String quando = o.optString("created_at", "");
                 if (melhor == null || quando.compareTo(data) > 0) {
                     melhor = new Codespace(o);

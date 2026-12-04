@@ -4,8 +4,15 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-estado = {"consultas": 0, "codespaces": [], "vistas": 0}
+# um Codespace antigo em outra branch (sem .devcontainer): o app tem que ignorar
+estado = {"consultas": 0, "vistas": 0, "codespaces": [
+    {"name": "velho-outra-branch", "state": "Available", "created_at": "2026-12-05T09:00:00Z",
+     "git_status": {"ref": "branch-sem-devcontainer"}}]}
 TOKEN = "gho_falso123"
+
+
+def achar(nome):
+    return next(c for c in estado["codespaces"] if c["name"] == nome)
 
 
 class H(BaseHTTPRequestHandler):
@@ -44,17 +51,20 @@ class H(BaseHTTPRequestHandler):
             return self.resp(401, {"message": "Bad credentials"})
         if self.path == "/repos/a30208777-ai/Gentoo-install-new/codespaces":
             d = json.loads(corpo)
-            assert d["ref"] == "ccr-0fdee57a-sxutd6" and d["machine"] == "basicLinux32gb"
+            assert d["ref"] == "main" and d["machine"] == "basicLinux32gb"
             cs = {"name": "gsd-abc123", "state": "Provisioning", "created_at": "2026-12-04T10:00:00Z",
+                  "git_status": {"ref": "main"},
                   "machine": {"name": "basicLinux32gb", "display_name": "2 cores"}}
             estado["codespaces"].append(cs)
             return self.resp(201, cs)
         if self.path.endswith("/start"):
-            estado["codespaces"][0]["state"] = "Starting"
-            return self.resp(200, estado["codespaces"][0])
+            cs = achar(self.path.split("/")[3])
+            cs["state"] = "Starting"
+            return self.resp(200, cs)
         if self.path.endswith("/stop"):
-            estado["codespaces"][0]["state"] = "Shutdown"
-            return self.resp(202, estado["codespaces"][0])
+            cs = achar(self.path.split("/")[3])
+            cs["state"] = "Shutdown"
+            return self.resp(202, cs)
         self.resp(404, {"message": "Not Found"})
 
     def do_GET(self):
@@ -65,7 +75,7 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/repos/a30208777-ai/Gentoo-install-new/codespaces"):
             return self.resp(200, {"total_count": len(estado["codespaces"]), "codespaces": estado["codespaces"]})
         if self.path.startswith("/user/codespaces/"):
-            cs = estado["codespaces"][0]
+            cs = achar(self.path.split("/")[3])
             estado["vistas"] += 1
             if cs["state"] in ("Provisioning", "Starting") and estado["vistas"] >= 2:
                 cs["state"] = "Available"
