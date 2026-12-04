@@ -8,6 +8,13 @@ GSD_CONF="${GSD_CONF:-/etc/gsd/gsd.conf}"
 : "${GSD_MIRROR:=https://distfiles.gentoo.org}"
 # GTK4 por software: sem isso o zenity abre em branco em máquina virtual sem 3D
 export GSK_RENDERER="${GSK_RENDERER:-cairo}"
+# largura das janelas de mensagem: o texto quebra em linhas em vez de sair da tela
+: "${GSD_LARGURA:=460}"
+# sem idioma UTF-8 o zenity recusa textos com acento ("VOCÊ", "Não") e não abre nada
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+	*UTF-8* | *utf8* | *UTF8* | *utf-8*) ;;
+	*) export LC_ALL=C.UTF-8 ;;
+esac
 : "${GSD_STAGE3_FLAVOR:=desktop-openrc}"
 : "${GSD_MIN_DISCO_GB:=20}"
 : "${GSD_FATOR_ESPACO:=4}"
@@ -43,7 +50,7 @@ gsd_tem_gui() {
 
 gsd_avisar() { # título texto
 	if gsd_tem_gui; then
-		zenity --info --title="$1" --text="$2" 2>/dev/null
+		zenity --info --width="$GSD_LARGURA" --title="$1" --text="$2" 2>/dev/null
 	else
 		printf '%s: %s\n' "$1" "$2" >&2
 	fi
@@ -51,7 +58,7 @@ gsd_avisar() { # título texto
 
 gsd_alertar() { # título texto (aviso forte, com botão OK)
 	if gsd_tem_gui; then
-		zenity --warning --title="$1" --text="$2" --ok-label=OK 2>/dev/null
+		zenity --warning --width="$GSD_LARGURA" --title="$1" --text="$2" --ok-label=OK 2>/dev/null
 	else
 		printf '\n==== %s ====\n%s\n\n' "$1" "$2" >&2
 	fi
@@ -59,7 +66,7 @@ gsd_alertar() { # título texto (aviso forte, com botão OK)
 
 gsd_perguntar_sn() { # título pergunta -> 0 = Sim
 	if gsd_tem_gui; then
-		zenity --question --title="$1" --text="$2" --ok-label=Sim --cancel-label=Não 2>/dev/null
+		zenity --question --width="$GSD_LARGURA" --title="$1" --text="$2" --ok-label=Sim --cancel-label=Não 2>/dev/null
 	else
 		local r
 		printf '%s [s/n] ' "$2" >&2
@@ -87,7 +94,7 @@ gsd_sem_espaco() { # detalhe
 	local texto
 	texto=$(gsd_texto_sem_espaco "$1")
 	if gsd_tem_gui; then
-		zenity --error --title="$GSD_SEM_ESPACO_TITULO" --text="$texto" 2>/dev/null
+		zenity --error --width="$GSD_LARGURA" --title="$GSD_SEM_ESPACO_TITULO" --text="$texto" 2>/dev/null
 	else
 		printf '\n==== %s ====\n%s\n\n' "$GSD_SEM_ESPACO_TITULO" "$texto" >&2
 	fi

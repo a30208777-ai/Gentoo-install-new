@@ -4,4 +4,4 @@ set -u
 # shellcheck source=../lib/gsd/comum.sh
 . "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
 gsd_e_live || exit 0
-exec doas -n env DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" /usr/local/sbin/gsd-instalar-base
+exec doas -n env DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" LANG="${LANG:-C.UTF-8}" /usr/local/sbin/gsd-instalar-base
