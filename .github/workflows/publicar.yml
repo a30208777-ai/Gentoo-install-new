@@ -12,9 +12,9 @@ permissions:
 
 env:
   # execução do "Gerar ISO" que fez as ISOs desta versão
-  ISO_RUN_ID: "46779186047"
-  TAG: "gsd-2026.12.02"
-  VERSAO: "2026.12.02"
+  ISO_RUN_ID: "47414404114"
+  TAG: "gsd-2026.12.04"
+  VERSAO: "2026.12.04"
 
 concurrency:
   group: publicar
