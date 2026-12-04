@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     private Button ligar, verTela, desligarVm, enviarNuvem, baixarNuvem;
     private volatile boolean ocupadoNuvem;
     private TextView csInfo;
-    private Button conectarGh, ligarCs, desligarCs, maquinaCs;
+    private Button conectarGh, ligarCs, desligarCs, maquinaCs, recriarCs;
     private volatile boolean ocupadoCs;
 
     /** Client ID do OAuth App do GitHub (com "Device Flow" ligado). Público; vazio = o app pergunta. */
@@ -134,10 +134,12 @@ public class MainActivity extends Activity {
         maquinaCs = botao("", v -> trocarMaquina());
         ligarCs = botao("Ligar o Gentoo no Codespace", v -> ligarCodespace());
         desligarCs = botao("Desligar o Codespace", v -> desligarCodespace());
+        recriarCs = botao("Recriar o Codespace do zero", v -> confirmarRecriar(null));
         raiz.addView(conectarGh);
         raiz.addView(maquinaCs);
         raiz.addView(ligarCs);
         raiz.addView(desligarCs);
+        raiz.addView(recriarCs);
 
         TextView tN = texto("Nuvem (seu disco virtual, uma pasta só sua)", 18);
         tN.setTypeface(Typeface.DEFAULT_BOLD);
@@ -837,6 +839,7 @@ public class MainActivity extends Activity {
         maquinaCs.setText(quatro ? "Máquina: 4 núcleos (gasta a cota grátis 2x mais rápido)" : "Máquina: 2 núcleos (econômica)");
         ligarCs.setEnabled(conectado && !ocupadoCs);
         desligarCs.setEnabled(conectado && !ocupadoCs);
+        recriarCs.setEnabled(conectado && !ocupadoCs);
         maquinaCs.setEnabled(!ocupadoCs);
         if (!ocupadoCs) {
             String cs = prefs.getString("gh_codespace", "");
@@ -946,6 +949,11 @@ public class MainActivity extends Activity {
     }
 
     private void ligarCodespace() {
+        ligarCodespace(false);
+    }
+
+    /** @param recriar apaga o Codespace que existir e cria um novo, já configurado */
+    private void ligarCodespace(boolean recriar) {
         String token = tokenGh();
         if (token.isEmpty()) return;
         ocupadoCs = true;
@@ -955,6 +963,28 @@ public class MainActivity extends Activity {
             try {
                 GitHubCliente gh = new GitHubCliente(token);
                 GitHubCliente.Codespace cs = gh.acharCodespace();
+                if (cs != null && (recriar || !cs.configurado())) {
+                    if (!recriar) {
+                        // criado antes do projeto ter o .devcontainer: lá dentro nada liga sozinho
+                        final GitHubCliente.Codespace antigo = cs;
+                        h.post(() -> {
+                            ocupadoCs = false;
+                            atualizarCs();
+                            confirmarRecriar(antigo);
+                        });
+                        return;
+                    }
+                    final String velho = cs.nome;
+                    h.post(() -> csInfo.setText("Apagando o Codespace antigo " + velho + "..."));
+                    gh.apagar(velho);
+                    long ate = System.currentTimeMillis() + 3 * 60_000L;
+                    while (gh.acharCodespace() != null && velho.equals(gh.acharCodespace().nome)
+                            && System.currentTimeMillis() < ate) {
+                        Thread.sleep(3000);
+                    }
+                    prefs.edit().remove("gh_codespace").apply();
+                    cs = null;
+                }
                 if (cs == null) {
                     h.post(() -> csInfo.setText("Criando o Codespace (a primeira vez demora alguns minutos)..."));
                     cs = gh.criarCodespace(maquina());
@@ -1013,5 +1043,23 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    /** Pergunta antes de apagar e criar um Codespace novo (já com a configuração do projeto). */
+    private void confirmarRecriar(GitHubCliente.Codespace antigo) {
+        String msg = antigo != null
+                ? "O Codespace " + antigo.nome + " foi criado sem a configuração do Gentoo Sob Demanda "
+                + "(antes de a main ter os arquivos). Nele nada liga sozinho.\n\nApagar e criar um novo, já configurado?"
+                : "Apagar o Codespace atual e criar um novo do zero?";
+        msg += "\n\nO disco do Gentoo que estava nele é apagado junto.";
+        if (antigo != null && antigo.alteracoes) {
+            msg += "\n\nATENÇÃO: ele tem arquivos alterados ou commits não enviados, que serão perdidos.";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Codespace sem configuração")
+                .setMessage(msg)
+                .setPositiveButton("Apagar e criar", (d, w) -> ligarCodespace(true))
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 }
