@@ -6,6 +6,8 @@ GSD_CONF="${GSD_CONF:-/etc/gsd/gsd.conf}"
 [ -r "$GSD_CONF" ] && . "$GSD_CONF"
 
 : "${GSD_MIRROR:=https://distfiles.gentoo.org}"
+# GTK4 por software: sem isso o zenity abre em branco em máquina virtual sem 3D
+export GSK_RENDERER="${GSK_RENDERER:-cairo}"
 : "${GSD_STAGE3_FLAVOR:=desktop-openrc}"
 : "${GSD_MIN_DISCO_GB:=20}"
 : "${GSD_FATOR_ESPACO:=4}"
@@ -27,7 +29,7 @@ GSD_CONF="${GSD_CONF:-/etc/gsd/gsd.conf}"
 # Arquivos do GSD copiados do live para o Gentoo instalado
 # shellcheck disable=SC2034 # usado pelo gsd-instalar-base
 GSD_ARQUIVOS="etc/gsd/gsd.conf etc/gsd/sxhkdrc etc/gsd/cmdmap etc/bash/bashrc.d/gsd.sh \
-etc/xdg/autostart/gsd-atalho.desktop usr/local/lib/gsd usr/local/bin/gsd-ondemand \
+etc/xdg/autostart/gsd-atalho.desktop etc/env.d/99gsd usr/local/lib/gsd usr/local/bin/gsd-ondemand \
 usr/local/bin/gsd-atalho usr/local/bin/gsd-executar usr/local/sbin/gsd-emerge \
 usr/local/share/applications usr/local/bin/gsd-jogo usr/local/bin/gsd-egg-sessao \
 usr/local/sbin/gsd-egg-root etc/xdg/autostart/gsd-egg.desktop"

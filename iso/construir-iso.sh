@@ -86,6 +86,7 @@ groupadd -f autologin; gpasswd -a gentoo autologin
 sed -i 's/^DISPLAYMANAGER=.*/DISPLAYMANAGER="lightdm"/' /etc/conf.d/display-manager
 for s in dbus elogind NetworkManager display-manager; do rc-update add \$s default || true; done
 echo "$GSD_LOCALE UTF-8" >>/etc/locale.gen; locale-gen; eselect locale set "$GSD_LOCALE" || true
+env-update  # aplica /etc/env.d/99gsd (GTK4 por software)
 ln -sf "/usr/share/zoneinfo/$GSD_FUSO" /etc/localtime
 sed -i 's/^keymap=.*/keymap="$GSD_TECLADO_TTY"/' /etc/conf.d/keymaps
 # aviso na área de trabalho

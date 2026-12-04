@@ -30,7 +30,7 @@ if gsd_tem_gui; then
 		read -r nome tam _ modelo <<<"$d"
 		lista+=("$nome" "$(gsd_humano "$tam")" "${modelo:--}")
 	done
-	DISCO=$(zenity --list --title="Instalar o Gentoo" --text="Escolha o disco (TUDO nele será apagado):" \
+	DISCO=$(zenity --list --width=640 --height=420 --title="Instalar o Gentoo" --text="Escolha o disco (TUDO nele será apagado):" \
 		--column=Disco --column=Tamanho --column=Modelo "${lista[@]}" 2>/dev/null) || exit 0
 else
 	printf '%s\n' "${discos[@]}"
@@ -137,6 +137,7 @@ instalar() {
 	echo "85" >&3; echo "# Configurando idioma, fuso e teclado..." >&3
 	echo "$GSD_LOCALE UTF-8" >>/etc/locale.gen; locale-gen
 	eselect locale set "$GSD_LOCALE" || true
+	env-update
 	ln -sf "/usr/share/zoneinfo/$GSD_FUSO" /etc/localtime
 	sed -i 's/^keymap=.*/keymap="$GSD_TECLADO_TTY"/' /etc/conf.d/keymaps
 	mkdir -p /etc/X11/xorg.conf.d
@@ -170,7 +171,7 @@ instalar() {
 set +e
 if gsd_tem_gui; then
 	( instalar 3>&1 >>"$LOG" 2>&1; echo $? >/tmp/gsd-rc ) |
-		zenity --progress --title="Instalando o Gentoo" --text="Preparando..." \
+		zenity --progress --width=560 --title="Instalando o Gentoo" --text="Preparando..." \
 			--percentage=0 --auto-close --no-cancel 2>/dev/null
 	rc=$(cat /tmp/gsd-rc 2>/dev/null || echo 1)
 else
