@@ -75,6 +75,20 @@ gsd_perguntar_sn() { # título pergunta -> 0 = Sim
 	fi
 }
 
+# Uma janela por programa: se NOME já está aberto, traz a janela dele (título TITULO) para a
+# frente e sai, em vez de abrir outra igual. A trava dura enquanto o processo viver (fd 9).
+gsd_uma_vez() { # nome título
+	local trava
+	trava="${TMPDIR:-/tmp}/gsd-$(id -u)-$1.trava"
+	exec 9>>"$trava"
+	if ! flock -n 9; then
+		if [ -n "${DISPLAY:-}" ] && command -v wmctrl >/dev/null 2>&1; then
+			wmctrl -a "$2" 2>/dev/null
+		fi
+		exit 0
+	fi
+}
+
 gsd_notificar() { # texto
 	if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v notify-send >/dev/null 2>&1; then
 		notify-send -a "Gentoo Sob Demanda" "Gentoo Sob Demanda" "$1"

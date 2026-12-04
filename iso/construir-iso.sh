@@ -42,7 +42,9 @@ if [ ! -e "$RFS/etc/gentoo-release" ]; then
 fi
 
 # 2. Arquivos do GSD + marcador de live
-cp -a "$RAIZ_REPO/sistema/." "$RFS/"
+# sem preservar o dono: no CI o repositório é do usuário do runner (uid 1001) e o /etc da ISO
+# ficava com esse dono (polkit e systemd-tmpfiles recusavam: "unsafe path transition")
+cp -a --no-preserve=ownership "$RAIZ_REPO/sistema/." "$RFS/"
 touch "$RFS/etc/gsd/live"
 cp -L /etc/resolv.conf "$RFS/etc/"
 mkdir -p "$RFS/etc/portage/binrepos.conf" "$RFS/etc/portage/package.use" "$RFS/etc/portage/package.license" "$RFS/mnt/saida"

@@ -3,6 +3,7 @@
 set -u
 # shellcheck source=../lib/gsd/comum.sh
 . "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
+[ -e /proc/self/fd/9 ] || gsd_uma_vez jogo OMNIA  # vindo do gsd-atalho, já tem a trava
 
 res=$(mktemp "${TMPDIR:-/tmp}/gsd-jogo.XXXXXX")
 jogo="${GSD_LIB:-/usr/local/lib/gsd}/jogo_ia.py"

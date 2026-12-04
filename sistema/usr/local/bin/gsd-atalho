@@ -6,6 +6,7 @@
 set -u
 # shellcheck source=../lib/gsd/comum.sh
 . "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
+gsd_uma_vez modo-dev "$GSD_EGG_TITULO"  # a trava continua com o jogo (exec mantém o fd 9)
 
 if [ -e "$GSD_ESTADO/egg-desligado" ]; then
 	if gsd_perguntar_sn "$GSD_EGG_TITULO" "$GSD_EGG_PERGUNTA"; then

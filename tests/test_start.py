@@ -1,4 +1,5 @@
 """Testes do start.py: layout do teclado, PNG, comando do QEMU e o cliente VNC (servidor falso)."""
+import json
 import os
 import socket
 import struct
@@ -64,6 +65,25 @@ class TesteComando(unittest.TestCase):
     def test_memoria(self):
         m = start.memoria_mb()
         self.assertTrue(1024 <= m <= 4096 and m % 256 == 0)
+
+
+class TestePlanejar(unittest.TestCase):
+    def test_foco_primeiro(self):
+        dano = [(1000, 700, 10, 10), (100, 100, 10, 10), (500, 400, 10, 10)]
+        r = start.planejar(dano, 1280, 800, foco=(105, 105))
+        self.assertEqual(r[0], (100, 100, 10, 10))   # a janela onde o usuário mexe vai primeiro
+        self.assertEqual(r[-1], (1000, 700, 10, 10))
+
+    def test_muitos_pedacos_viram_um(self):
+        dano = [(x, 10, 4, 4) for x in range(0, 400, 10)]
+        self.assertEqual(start.planejar(dano, 1280, 800, (0, 0)), [(0, 10, 394, 4)])
+
+    def test_quase_tudo_vira_tela_inteira(self):
+        self.assertEqual(start.planejar([(0, 0, 1280, 700)], 1280, 800, (0, 0)), [(0, 0, 1280, 800)])
+
+    def test_corta_fora_da_tela_e_vazio(self):
+        self.assertEqual(start.planejar([(1270, 790, 50, 50)], 1280, 800, (0, 0)), [(1270, 790, 10, 10)])
+        self.assertEqual(start.planejar([], 1280, 800, (0, 0)), [])
 
 
 class TesteAtualizarIso(unittest.TestCase):
@@ -150,6 +170,58 @@ class TesteVnc(unittest.TestCase):
         self.assertIn(struct.pack(">BBHH", 5, 1, 3, 1), r)                  # toque
         self.assertIn(struct.pack(">BBHII", 255, 0, 1, 0xFFE1, 0x2A), r)    # Shift apertado
         self.assertIn(struct.pack(">BBHII", 255, 0, 1, ord(":"), 0x35), r)  # tecla do ; (ABNT2)
+
+
+class TesteWebSocket(unittest.TestCase):
+    """Servidor da página + VNC falso: a tela chega sozinha (sem pedir), e há tique sem mudança."""
+
+    def test_empurra_quadros_tique_e_entrada(self):
+        import base64
+        srv = VncFalso()
+        srv.start()
+        t = start.Tela("127.0.0.1", srv.porta, layout="br")
+        t.conectar(espera=5)
+        threading.Thread(target=t.rodar, daemon=True).start()
+        t.esperar_quadro(0, 5)
+        web = start.servidor(t, 0)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        s = socket.create_connection(("127.0.0.1", web.server_address[1]))
+        chave = base64.b64encode(os.urandom(16)).decode()
+        s.sendall(("GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                   f"Sec-WebSocket-Key: {chave}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        f = s.makefile("rb")
+        resp = b""
+        while not resp.endswith(b"\r\n\r\n"):
+            resp += f.read(1)
+        self.assertIn(b"101", resp.split(b"\r\n")[0])
+        self.assertIn(start.ws_aceitar(chave).encode(), resp)
+
+        def ler():
+            cab = f.read(2)
+            n = cab[1] & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", f.read(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", f.read(8))[0]
+            return f.read(n)
+
+        m = ler()  # 1ª mensagem: a tela inteira, sem ter pedido
+        tipo, ultimo, x, y, w, h, W, H, q = struct.unpack(">BBHHHHHHI", m[:18])
+        self.assertEqual((tipo, ultimo, x, y, w, h, W, H), (1, 1, 0, 0, 4, 2, 4, 2))
+        self.assertTrue(m[18:].startswith(b"\x89PNG"))
+        t0 = time.monotonic()
+        m = ler()  # nada mudou: depois de ~1 s chega um "tique" (nunca 0 fps)
+        self.assertEqual(m[0], 3)
+        self.assertGreater(time.monotonic() - t0, 0.5)
+        # toque pelo próprio WebSocket (quadro do cliente, com máscara)
+        dados = json.dumps([{"t": "ponteiro", "x": 2, "y": 1, "b": 1}]).encode()
+        mascara = os.urandom(4)
+        s.sendall(struct.pack(">BB", 0x81, 0x80 | len(dados)) + mascara
+                  + bytes(b ^ mascara[i % 4] for i, b in enumerate(dados)))
+        time.sleep(0.5)
+        self.assertIn(struct.pack(">BBHH", 5, 1, 2, 1), bytes(srv.recebido))
+        s.close()
+        web.shutdown()
 
 
 if __name__ == "__main__":

@@ -1,7 +1,11 @@
 #!/bin/bash
 # gsd-executar — caixa "Executar programa" (Alt+F2) que instala o que faltar.
+# shellcheck source=../lib/gsd/comum.sh
+. "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
+gsd_uma_vez executar "Executar programa"
 cmdline=$(zenity --entry --title="Executar programa" \
 	--text="Digite o programa (se não existir, o Gentoo instala):" 2>/dev/null) || exit 0
 [ -n "$cmdline" ] || exit 0
 read -r -a partes <<<"$cmdline"
+exec 9>&- # solta a trava: o programa aberto não deve impedir um novo Alt+F2
 exec /usr/local/bin/gsd-ondemand "${partes[@]}"

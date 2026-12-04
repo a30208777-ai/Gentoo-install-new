@@ -14,6 +14,7 @@ Só usa a biblioteca padrão do Python. No Termux:
 Num PC Linux (x86_64) usa o qemu-system-x86_64 e a gsd-amd64.iso (com KVM, se houver).
 """
 import argparse
+import base64
 import hashlib
 import http.server
 import json
@@ -314,6 +315,8 @@ class Tela:
         self.envio = threading.Lock()
         self.sock = None
         self.vivo = False
+        self.clientes = set()          # telas conectadas por WebSocket (cada uma com o seu "dano")
+        self.foco = (0, 0)             # último toque/mouse: essa região vai primeiro
         if gravar:
             os.makedirs(gravar, exist_ok=True)
 
@@ -369,6 +372,8 @@ class Tela:
         with self.cond:
             self.largura, self.altura = w, h
             self.fb = bytearray(w * h * 4)
+            for c in self.clientes:
+                c.tudo = True
 
     def pedir(self, incremental=True):
         with self.envio:
@@ -399,8 +404,11 @@ class Tela:
 
     def _atualizacao(self):
         _, n = struct.unpack(">BH", self._ler(3))
+        mudou = []  # retângulos que mudaram nesta atualização
         for _ in range(n):
             x, y, w, h, enc = struct.unpack(">HHHHi", self._ler(12))
+            if enc in (0, 1) and w and h:
+                mudou.append((x, y, w, h))
             if enc == 0:  # Raw
                 dados = self._ler(w * h * 4)
                 with self.cond:
@@ -424,11 +432,18 @@ class Tela:
                 raise ConnectionError(f"codificação VNC inesperada: {enc}")
         with self.cond:
             self.quadro += 1
+            for c in self.clientes:
+                c.dano.extend(mudou)
             self.cond.notify_all()
         if self.gravar:
             q, dados = self.frame_png()
             with open(os.path.join(self.gravar, f"quadro_{q:07d}.png"), "wb") as f:
                 f.write(dados)
+
+    def recorte(self, x, y, w, h):
+        """Pixels (R,G,B,X) de uma região do framebuffer (chamar com self.cond)."""
+        W = self.largura
+        return b"".join(bytes(self.fb[((y + r) * W + x) * 4:((y + r) * W + x + w) * 4]) for r in range(h))
 
     def frame_png(self):
         with self.cond:
@@ -445,6 +460,7 @@ class Tela:
     def ponteiro(self, x, y, botoes):
         x = max(0, min(self.largura - 1, int(x)))
         y = max(0, min(self.altura - 1, int(y)))
+        self.foco = (x, y)
         with self.envio:
             self.sock.sendall(struct.pack(">BBHH", 5, botoes, x, y))
 
@@ -509,6 +525,125 @@ class Tela:
                 self.nome(k, False)
 
 
+# ---------------------------------------------------------------- envio por WebSocket
+
+TICK_SEGUNDOS = 1.0       # nada mudou nesse tempo: manda um "tique" (a tela nunca fica em 0 fps)
+QUADRO_INTEIRO_SEG = 10   # de tempos em tempos manda a tela inteira (corrige qualquer erro)
+
+
+def planejar(dano, largura, altura, foco, maximo=24):
+    """Decide o que mandar: só as regiões que mudaram, a do foco (onde o usuário mexeu) primeiro.
+
+    Pedaços muito numerosos viram um retângulo só (o que cobre todos); se isso for quase a
+    tela inteira, manda a tela inteira.
+    """
+    if not dano:
+        return []
+    rets = []
+    for x, y, w, h in dano:  # corta o que sair da tela
+        w, h = min(w, largura - x), min(h, altura - y)
+        if w > 0 and h > 0:
+            rets.append((x, y, w, h))
+    if not rets:
+        return []
+    if len(rets) > maximo:
+        x0 = min(r[0] for r in rets)
+        y0 = min(r[1] for r in rets)
+        x1 = max(r[0] + r[2] for r in rets)
+        y1 = max(r[1] + r[3] for r in rets)
+        rets = [(x0, y0, x1 - x0, y1 - y0)]
+    if sum(w * h for _, _, w, h in rets) > 0.6 * largura * altura:
+        return [(0, 0, largura, altura)]
+    fx, fy = foco
+
+    def distancia(r):
+        x, y, w, h = r
+        dx = max(x - fx, 0, fx - (x + w))
+        dy = max(y - fy, 0, fy - (y + h))
+        return dx * dx + dy * dy
+
+    return sorted(set(rets), key=distancia)
+
+
+def ws_aceitar(chave):
+    return base64.b64encode(hashlib.sha1((chave + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+
+
+def ws_quadro(opcode, dados):
+    """Monta um quadro WebSocket do servidor (sem máscara)."""
+    n = len(dados)
+    if n < 126:
+        cab = struct.pack(">BB", 0x80 | opcode, n)
+    elif n < 65536:
+        cab = struct.pack(">BBH", 0x80 | opcode, 126, n)
+    else:
+        cab = struct.pack(">BBQ", 0x80 | opcode, 127, n)
+    return cab + dados
+
+
+def ws_ler(arquivo):
+    """Lê um quadro do cliente (com máscara). Devolve (opcode, dados) ou (None, b"") se fechou."""
+    cab = arquivo.read(2)
+    if len(cab) < 2:
+        return None, b""
+    opcode, n = cab[0] & 0x0F, cab[1] & 0x7F
+    if n == 126:
+        n = struct.unpack(">H", arquivo.read(2))[0]
+    elif n == 127:
+        n = struct.unpack(">Q", arquivo.read(8))[0]
+    mascara = arquivo.read(4) if cab[1] & 0x80 else b"\0\0\0\0"
+    dados = bytearray(arquivo.read(n))
+    for i in range(len(dados)):
+        dados[i] ^= mascara[i % 4]
+    return opcode, bytes(dados)
+
+
+class ClienteWS:
+    """Uma tela conectada: recebe, sem pedir, só as regiões que mudaram."""
+
+    def __init__(self, tela, sock):
+        self.tela, self.sock = tela, sock
+        self.dano = []
+        self.tudo = True      # a primeira mensagem é a tela inteira
+        self.fechado = False
+        self.trava = threading.Lock()
+        self.ultimo_inteiro = 0.0
+
+    def enviar(self, opcode, dados):
+        with self.trava:
+            self.sock.sendall(ws_quadro(opcode, dados))
+
+    def empurrar(self):
+        """Laço de envio: espera mudança (ou 1 s) e manda; nunca fica parado sem mandar nada."""
+        t = self.tela
+        try:
+            while not self.fechado:
+                with t.cond:
+                    t.cond.wait_for(lambda: self.dano or self.tudo or self.fechado or not t.vivo,
+                                    timeout=TICK_SEGUNDOS)
+                    if self.fechado or not t.vivo:
+                        break
+                    W, H, q = t.largura, t.altura, t.quadro
+                    agora = time.monotonic()
+                    inteiro = self.tudo or (agora - self.ultimo_inteiro > QUADRO_INTEIRO_SEG and not self.dano)
+                    rets = [(0, 0, W, H)] if inteiro else planejar(self.dano, W, H, t.foco)
+                    self.dano, self.tudo = [], False
+                    if inteiro:
+                        self.ultimo_inteiro = agora
+                    pedacos = [(r, t.recorte(*r)) for r in rets]
+                if not pedacos:  # nada mudou em 1 s: "tique" (conta como quadro)
+                    self.enviar(0x2, struct.pack(">BI", 3, q))
+                    continue
+                for i, ((x, y, w, h), px) in enumerate(pedacos):
+                    ultimo = int(i == len(pedacos) - 1)
+                    cab = struct.pack(">BBHHHHHHI", 1, ultimo, x, y, w, h, W, H, q)
+                    self.enviar(0x2, cab + png(w, h, px))
+        except OSError:
+            pass
+        finally:
+            self.fechado = True
+
+
 # ---------------------------------------------------------------- página no navegador
 
 PAGINA = r"""<!doctype html>
@@ -548,23 +683,51 @@ PAGINA = r"""<!doctype html>
 const c=document.getElementById('c'),g=c.getContext('2d'),info=document.getElementById('info');
 const ent=document.getElementById('entrada');
 let quadro=0, W=640, H=480, mods={};
-function manda(evs){fetch('/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(evs)});}
-// ---- frames ----
+let ws=null, falhasWs=0, n=0, t0=performance.now(), fila=Promise.resolve();
+function manda(evs){
+  if(ws&&ws.readyState===1){ws.send(JSON.stringify(evs));return;}
+  fetch('/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(evs)});
+}
+function contar(q){ // um "quadro" = um lote de regiões (ou o tique de 1 s): nunca 0 fps
+  quadro=q; n++;
+  const dt=performance.now()-t0;
+  if(dt>=1000){info.textContent=`${W}×${H} · ${Math.max(1,Math.round(n*1000/dt))} fps · quadro ${quadro}`;t0=performance.now();n=0;}
+}
+// ---- quadros empurrados pelo servidor (WebSocket): só as regiões que mudaram ----
+function conectar(){
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
+  ws.binaryType='arraybuffer';
+  ws.onopen=()=>{falhasWs=0;info.textContent='conectado';};
+  ws.onmessage=e=>{
+    const d=new DataView(e.data), tipo=d.getUint8(0);
+    if(tipo===3){contar(d.getUint32(1));return;}               // tique: nada mudou
+    if(tipo!==1)return;
+    const ultimo=d.getUint8(1),x=d.getUint16(2),y=d.getUint16(4),
+          FW=d.getUint16(10),FH=d.getUint16(12),q=d.getUint32(14);
+    const blob=new Blob([new Uint8Array(e.data,18)],{type:'image/png'});
+    fila=fila.then(()=>createImageBitmap(blob)).then(img=>{      // desenha na ordem que chegou
+      if(c.width!==FW||c.height!==FH){c.width=W=FW;c.height=H=FH;}
+      g.drawImage(img,x,y); if(ultimo)contar(q);
+    }).catch(()=>{});
+  };
+  ws.onclose=()=>{ws=null;falhasWs++;
+    if(falhasWs>=3){info.textContent='sem WebSocket: modo pedindo quadro a quadro';frames();return;}
+    info.textContent='reconectando...';setTimeout(conectar,1000);};
+}
+// ---- modo antigo (se o WebSocket não passar por algum proxy) ----
 async function frames(){
-  let t0=performance.now(), n=0;
   for(;;){
     try{
       const r=await fetch('/frame?depois='+quadro,{cache:'no-store'});
       if(r.status==204){info.textContent='máquina desligada';await new Promise(s=>setTimeout(s,1000));continue;}
-      quadro=+r.headers.get('X-Quadro');
+      const q=+r.headers.get('X-Quadro');
       const img=await createImageBitmap(await r.blob());
       if(c.width!=img.width||c.height!=img.height){c.width=W=img.width;c.height=H=img.height;}
-      g.drawImage(img,0,0); n++;
-      const dt=performance.now()-t0; if(dt>1000){info.textContent=`${W}×${H} · ${(n*1000/dt).toFixed(0)} fps · quadro ${quadro}`;t0=performance.now();n=0;}
+      g.drawImage(img,0,0); contar(q);
     }catch(e){info.textContent='reconectando...';await new Promise(s=>setTimeout(s,1000));}
   }
 }
-frames();
+conectar();
 // ---- toque = mouse (toque: clique · arrastar: arrasta · segurar: botão direito · 2 dedos: rolar) ----
 function pos(t){const r=c.getBoundingClientRect();return{x:(t.clientX-r.left)*W/r.width,y:(t.clientY-r.top)*H/r.height};}
 let ini=null, longo=null, arrastando=false, ultimoY=null;
@@ -638,9 +801,50 @@ def servidor(tela, porta):
             self.end_headers()
             self.wfile.write(corpo)
 
+        def websocket(self):
+            chave = self.headers.get("Sec-WebSocket-Key")
+            if not chave or "websocket" not in self.headers.get("Upgrade", "").lower():
+                self.responder(400, "text/plain", b"precisa de WebSocket")
+                return
+            self.send_response(101)
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", ws_aceitar(chave))
+            self.end_headers()
+            self.wfile.flush()
+            self.close_connection = True
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            c = ClienteWS(tela, self.connection)
+            with tela.cond:
+                tela.clientes.add(c)
+            envio = threading.Thread(target=c.empurrar, daemon=True)
+            envio.start()
+            try:
+                while not c.fechado:  # o que chega: toque/teclado (JSON) e controle
+                    opcode, dados = ws_ler(self.rfile)
+                    if opcode is None or opcode == 0x8:
+                        break
+                    if opcode == 0x9:
+                        c.enviar(0xA, dados)
+                    elif opcode == 0x1:
+                        try:
+                            for e in json.loads(dados):
+                                tela.evento(e)
+                        except (ValueError, KeyError, TypeError):
+                            pass
+            except OSError:
+                pass
+            finally:
+                c.fechado = True
+                with tela.cond:
+                    tela.clientes.discard(c)
+                    tela.cond.notify_all()
+
         def do_GET(self):
             caminho, _, consulta = self.path.partition("?")
-            if caminho == "/":
+            if caminho == "/ws":
+                self.websocket()
+            elif caminho == "/":
                 self.responder(200, "text/html; charset=utf-8", PAGINA.encode())
             elif caminho == "/frame":
                 depois = int(dict(p.split("=", 1) for p in consulta.split("&") if "=" in p).get("depois", -1))
