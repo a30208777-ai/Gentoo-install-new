@@ -1,0 +1,13 @@
+{
+  // Codespace que roda a ISO do Gentoo Sob Demanda (criado pelo app Baixador GSD).
+  // A cada vez que liga: git pull, ISO nova só se a release mudou, e o start.py na porta 8090.
+  "name": "Gentoo Sob Demanda",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "hostRequirements": { "cpus": 2, "memory": "8gb", "storage": "32gb" },
+  "onCreateCommand": "sudo apt-get update -q && sudo apt-get install -y -q qemu-system-x86 qemu-utils python3",
+  "postStartCommand": "bash .devcontainer/iniciar.sh",
+  "forwardPorts": [8090],
+  "portsAttributes": {
+    "8090": { "label": "Gentoo (tela)", "onAutoForward": "silent", "protocol": "http" }
+  }
+}

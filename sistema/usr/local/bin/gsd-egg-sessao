@@ -1,0 +1,7 @@
+#!/bin/bash
+# gsd-egg-sessao — roda ao entrar em qualquer sessão: o login automático do
+# easter egg vale uma vez só; e no usuário "dev - desconhecido" a OMNIA começa.
+doas -n /usr/local/sbin/gsd-egg-root limpar 2>/dev/null || true
+if [ "$(id -un)" = dev ] && [ -e /var/lib/gsd/egg-ativo ]; then
+	exec /usr/local/bin/gsd-jogo
+fi

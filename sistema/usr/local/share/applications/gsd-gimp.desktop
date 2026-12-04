@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=GIMP
+Comment=Instala automaticamente na primeira vez que abrir
+Exec=gsd-ondemand gimp
+Icon=gimp
+Categories=Graphics;
+Terminal=false

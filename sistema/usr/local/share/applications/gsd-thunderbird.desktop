@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Thunderbird
+Comment=Instala automaticamente na primeira vez que abrir
+Exec=gsd-ondemand thunderbird
+Icon=thunderbird
+Categories=Network;Email;
+Terminal=false

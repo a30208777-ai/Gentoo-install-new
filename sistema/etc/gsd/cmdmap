@@ -1,0 +1,39 @@
+# comando  átomo  [comando_real]
+# Programas comuns que já têm versão binária no Gentoo (instalação rápida).
+firefox       www-client/firefox-bin          firefox-bin
+firefox-bin   www-client/firefox-bin
+chromium      www-client/chromium
+google-chrome www-client/google-chrome
+thunderbird   mail-client/thunderbird-bin     thunderbird-bin
+libreoffice   app-office/libreoffice-bin      libreoffice
+soffice       app-office/libreoffice-bin      soffice
+gimp          media-gfx/gimp
+inkscape      media-gfx/inkscape
+vlc           media-video/vlc
+mpv           media-video/mpv
+code          app-editors/vscode
+vim           app-editors/vim
+nano          app-editors/nano
+htop          sys-process/htop
+git           dev-vcs/git
+python3       dev-lang/python
+gcc           sys-devel/gcc
+make          dev-build/make
+cmake         dev-build/cmake
+rustc         dev-lang/rust-bin
+cargo         dev-lang/rust-bin
+go            dev-lang/go
+node          net-libs/nodejs
+npm           net-libs/nodejs
+curl          net-misc/curl
+wget          net-misc/wget
+ssh           net-misc/openssh
+unzip         app-arch/unzip
+zip           app-arch/zip
+7z            app-arch/7zip
+steam         games-util/steam-launcher
+discord       net-im/discord
+telegram-desktop net-im/telegram-desktop-bin
+obs           media-video/obs-studio
+audacity      media-sound/audacity
+blender       media-gfx/blender

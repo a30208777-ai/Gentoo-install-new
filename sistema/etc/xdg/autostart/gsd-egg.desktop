@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Gentoo Sob Demanda (sessão)
+Exec=/usr/local/bin/gsd-egg-sessao
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

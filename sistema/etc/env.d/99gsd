@@ -1,0 +1,3 @@
+# Gentoo Sob Demanda: GTK4 (zenity e outros) desenha por software.
+# Em máquina virtual sem aceleração 3D (QEMU, Codespaces, celular) as janelas GTK4 ficavam em branco.
+GSK_RENDERER="cairo"

@@ -1,0 +1,92 @@
+name: Gerar ISO
+
+on:
+  push:
+    branches: [main, "ccr-*"]
+    paths: ["iso/**", "sistema/**", "tests/**", ".github/workflows/iso.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: iso-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependências dos testes
+        run: sudo apt-get update && sudo apt-get install -y xvfb libxtst6
+      - name: Testes
+        run: bash tests/testar.sh
+
+  iso:
+    needs: testes
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Liberar espaço em disco
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          sudo mkdir -p /mnt/gsd
+          df -h / /mnt
+
+      - name: Escolher a pasta com mais espaço
+        id: pasta
+        run: |
+          livre_mnt=$(df -PB1 /mnt | awk 'NR==2{print $4}')
+          livre_raiz=$(df -PB1 / | awk 'NR==2{print $4}')
+          if [ "$livre_mnt" -gt "$livre_raiz" ]; then d=/mnt/gsd; else d=$HOME/gsd; fi
+          mkdir -p "$d" 2>/dev/null || sudo mkdir -p "$d"
+          echo "dir=$d" >>"$GITHUB_OUTPUT"
+          echo "Pasta de trabalho: $d"
+
+      - name: Gerar a ISO (stage3 mais recente do Gentoo)
+        run: |
+          set -o pipefail
+          echo "::notice title=Disco (${{ matrix.arch }})::$(df -h / /mnt 2>/dev/null | tr '\n' ' ')"
+          sudo ./iso/construir-iso.sh "${{ steps.pasta.outputs.dir }}" 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Mostrar o erro (anotações)
+        if: failure()
+        run: |
+          # o final do log vira anotações, para dar para ler o erro sem abrir o log inteiro
+          tail -n 120 "$RUNNER_TEMP/build.log" 2>/dev/null | grep -v '^\s*$' | tail -n 100 > "$RUNNER_TEMP/fim.log" || true
+          n=0
+          split -l 20 "$RUNNER_TEMP/fim.log" "$RUNNER_TEMP/parte."
+          for f in "$RUNNER_TEMP"/parte.*; do
+            [ -s "$f" ] || continue
+            n=$((n + 1))
+            msg=$(sed 's/%/%25/g' "$f" | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=Log ${{ matrix.arch }} parte $n::$msg"
+          done
+          [ "$n" -gt 0 ] || echo "::error title=Log ${{ matrix.arch }}::(sem log; falhou antes do script)"
+
+      - name: Checksum
+        run: |
+          cd "${{ steps.pasta.outputs.dir }}"
+          sudo sha256sum gsd-${{ matrix.arch }}.iso | sudo tee gsd-${{ matrix.arch }}.iso.sha256
+          ls -lh gsd-${{ matrix.arch }}.iso
+
+      - name: Enviar a ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: gsd-${{ matrix.arch }}-iso
+          path: |
+            ${{ steps.pasta.outputs.dir }}/gsd-${{ matrix.arch }}.iso
+            ${{ steps.pasta.outputs.dir }}/gsd-${{ matrix.arch }}.iso.sha256
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error

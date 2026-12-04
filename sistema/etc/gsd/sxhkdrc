@@ -1,0 +1,8 @@
+# Atalhos do GSD (lidos pelo sxhkd, iniciado junto com a sessão XFCE)
+# Easter egg: Ctrl+8 e depois # (o # pode ser digitado com ou sem Shift/Ctrl, depende do teclado)
+ctrl + 8 ; {numbersign,shift + numbersign,ctrl + numbersign,ctrl + shift + numbersign}
+	/usr/local/bin/gsd-atalho
+
+# Executar programa (instala se faltar)
+alt + F2
+	/usr/local/bin/gsd-executar

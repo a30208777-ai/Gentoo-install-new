@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=VLC
+Comment=Instala automaticamente na primeira vez que abrir
+Exec=gsd-ondemand vlc
+Icon=vlc
+Categories=AudioVideo;
+Terminal=false

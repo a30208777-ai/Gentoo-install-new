@@ -1,0 +1,195 @@
+#!/bin/bash
+# gsd-instalar-base — instala a base do Gentoo mais recente no disco (roda como root no live).
+# Depois disso, todo o resto é instalado sob demanda, conforme o uso.
+set -euo pipefail
+# shellcheck source=../lib/gsd/comum.sh
+. "${GSD_LIB:-/usr/local/lib/gsd}/comum.sh"
+
+[ "$(id -u)" = 0 ] || gsd_morrer "precisa ser root"
+ALVO=/mnt/gentoo
+ARCH=$(gsd_arch) || gsd_morrer "arquitetura $(uname -m) não suportada (use amd64 ou arm64)"
+BINHOST=$(gsd_binhost "$ARCH")
+UEFI=0; [ -d /sys/firmware/efi ] && UEFI=1
+
+perguntar() { # tipo args... (usa zenity se houver interface gráfica; senão, terminal)
+	if gsd_tem_gui; then zenity "$@" 2>/dev/null; return; fi
+	case "$1" in
+		--question) local r; read -r -p "$(printf '%s' "${*: -1}" | sed 's/^--text=//') [s/N] " r; [[ "$r" =~ ^[sS] ]] ;;
+		--entry | --password) local r; read -r ${2:+-p "$2: "} r; echo "$r" ;;
+	esac
+}
+
+# ---------- 1. Escolha do disco ----------
+live_dev=$(findmnt -no SOURCE /run/initramfs/live 2>/dev/null | sed 's/[0-9]*$//;s/p$//' || true)
+mapfile -t discos < <(lsblk -dpnbo NAME,SIZE,TYPE,MODEL | awk -v l="$live_dev" '$3 == "disk" && $1 != l')
+[ ${#discos[@]} -gt 0 ] || { gsd_sem_espaco "(nenhum disco encontrado)"; exit 1; }
+
+if gsd_tem_gui; then
+	lista=()
+	for d in "${discos[@]}"; do
+		read -r nome tam _ modelo <<<"$d"
+		lista+=("$nome" "$(gsd_humano "$tam")" "${modelo:--}")
+	done
+	DISCO=$(zenity --list --width=640 --height=420 --title="Instalar o Gentoo" --text="Escolha o disco (TUDO nele será apagado):" \
+		--column=Disco --column=Tamanho --column=Modelo "${lista[@]}" 2>/dev/null) || exit 0
+else
+	printf '%s\n' "${discos[@]}"
+	read -r -p "Disco para instalar (ex.: /dev/sda): " DISCO
+fi
+[ -b "$DISCO" ] || gsd_morrer "disco inválido: $DISCO"
+
+# ---------- 2. Espaço ----------
+tam=$(lsblk -dbno SIZE "$DISCO")
+min=$(( GSD_MIN_DISCO_GB * 1024 * 1024 * 1024 ))
+if [ "$tam" -lt "$min" ]; then
+	gsd_sem_espaco "(o disco $DISCO tem $(gsd_humano "$tam"), precisa de pelo menos ${GSD_MIN_DISCO_GB} GB)"
+	exit 1
+fi
+
+# ---------- 3. Usuário ----------
+USUARIO=$(perguntar --entry --title="Instalar o Gentoo" --text="Nome do usuário (minúsculas):")
+[[ "$USUARIO" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || gsd_morrer "nome de usuário inválido"
+SENHA=$(perguntar --password --title="Senha de $USUARIO")
+[ -n "$SENHA" ] || gsd_morrer "senha vazia"
+MAQUINA=$(perguntar --entry --title="Instalar o Gentoo" --text="Nome do computador:" --entry-text=gentoo)
+[[ "$MAQUINA" =~ ^[A-Za-z0-9-]{1,63}$ ]] || MAQUINA=gentoo
+
+perguntar --question --title="Confirmar" \
+	--text="TODOS os dados de $DISCO serão apagados e o Gentoo será instalado. Continuar?" || exit 0
+
+# ---------- 4. Instalação (com barra de progresso) ----------
+parte() { case "$1" in *[0-9]) echo "${1}p$2" ;; *) echo "$1$2" ;; esac; }
+LOG=/var/log/gsd-instalar.log
+
+instalar() {
+	set -e
+	echo "2" >&3; echo "# Particionando $DISCO..." >&3
+	umount -R "$ALVO" 2>/dev/null || true
+	wipefs -af "$DISCO"
+	if [ "$UEFI" = 1 ]; then
+		printf 'label: gpt\nsize=1GiB, type=U\ntype=L\n' | sfdisk --wipe always "$DISCO"
+		P_BOOT=$(parte "$DISCO" 1); P_RAIZ=$(parte "$DISCO" 2)
+		udevadm settle; mkfs.vfat -F32 -n EFI "$P_BOOT"
+	else
+		printf 'label: gpt\nsize=1MiB, type=21686148-6449-6E6F-744E-656564454649\ntype=L\n' | sfdisk --wipe always "$DISCO"
+		P_RAIZ=$(parte "$DISCO" 2)
+		udevadm settle
+	fi
+	mkfs.ext4 -F -L gentoo "$P_RAIZ"
+	mkdir -p "$ALVO"; mount "$P_RAIZ" "$ALVO"
+	if [ "$UEFI" = 1 ]; then mkdir -p "$ALVO/efi"; mount "$P_BOOT" "$ALVO/efi"; fi
+
+	echo "8" >&3; echo "# Procurando o stage3 mais recente..." >&3
+	URL=$(gsd_url_stage3 "$ARCH") || { echo "ERRO: não achei o stage3 (sem internet?)" >&2; return 1; }
+	cd "$ALVO"
+	echo "# Baixando $(basename "$URL")..." >&3
+	wget -q "$URL" "$URL.asc"
+	echo "15" >&3; echo "# Conferindo a assinatura do Gentoo..." >&3
+	gpg --batch --verify "$(basename "$URL").asc" "$(basename "$URL")" ||
+		{ echo "ERRO: assinatura inválida do stage3" >&2; return 1; }
+	livre=$(gsd_livre_bytes "$ALVO"); stg=$(stat -c %s "$(basename "$URL")")
+	if [ "$livre" -lt $(( stg * 6 )) ]; then echo "SEM_ESPACO (stage3)" >&2; return 3; fi
+	echo "20" >&3; echo "# Extraindo o stage3..." >&3
+	tar xpf "$(basename "$URL")" --xattrs-include='*.*' --numeric-owner -C "$ALVO"
+	rm -f "$(basename "$URL")" "$(basename "$URL").asc"
+
+	echo "30" >&3; echo "# Configurando o Portage (binários oficiais + compilação quando precisar)..." >&3
+	nucleos=$(nproc)
+	cat >>"$ALVO/etc/portage/make.conf" <<-EOF
+
+	# --- GSD ---
+	MAKEOPTS="-j$nucleos -l$nucleos"
+	FEATURES="\${FEATURES} getbinpkg binpkg-request-signature"
+	ACCEPT_LICENSE="-* @FREE @BINARY-REDISTRIBUTABLE"
+	USE="networkmanager"
+	L10N="pt-BR"
+	EOF
+	mkdir -p "$ALVO/etc/portage/binrepos.conf" "$ALVO/etc/portage/package.use" "$ALVO/etc/portage/package.license"
+	printf '[gentoobinhost]\npriority = 9999\nsync-uri = %s\n' "$BINHOST" >"$ALVO/etc/portage/binrepos.conf/gentoobinhost.conf"
+	echo "sys-kernel/installkernel dracut grub" >"$ALVO/etc/portage/package.use/gsd"
+	gsd_portage_base "$ALVO" "$ARCH"
+	cp -L /etc/resolv.conf "$ALVO/etc/"
+
+	mount --types proc /proc "$ALVO/proc"
+	mount --rbind /sys "$ALVO/sys"; mount --make-rslave "$ALVO/sys"
+	mount --rbind /dev "$ALVO/dev"; mount --make-rslave "$ALVO/dev"
+	mount --bind /run "$ALVO/run"; mount --make-slave "$ALVO/run"
+
+	# Arquivos do GSD vão junto para o sistema instalado
+	# shellcheck disable=SC2086 # lista separada por espaços de propósito
+	(cd / && tar -cf - $GSD_ARQUIVOS) | tar -C "$ALVO" -xf -
+	UUID_RAIZ=$(blkid -s UUID -o value "$P_RAIZ")
+	{
+		echo "UUID=$UUID_RAIZ / ext4 defaults,noatime 0 1"
+		[ "$UEFI" = 1 ] && echo "UUID=$(blkid -s UUID -o value "$P_BOOT") /efi vfat umask=0077 0 2"
+	} >"$ALVO/etc/fstab"
+
+	case "$ARCH" in amd64) GRUB_ALVO=x86_64-efi ;; arm64) GRUB_ALVO=arm64-efi ;; esac
+	[ "$UEFI" = 1 ] || GRUB_ALVO=i386-pc
+
+	cat >"$ALVO/root/gsd-chroot.sh" <<-EOF
+	set -e
+	source /etc/profile
+	echo "35" >&3; echo "# Baixando a árvore do Portage..." >&3
+	emerge-webrsync -q
+	echo "45" >&3; echo "# Instalando kernel, desktop e ferramentas (binários)..." >&3
+	emerge --getbinpkg --quiet-build=y --ask=n $GSD_PACOTES_BASE
+	echo "85" >&3; echo "# Configurando idioma, fuso e teclado..." >&3
+	echo "$GSD_LOCALE UTF-8" >>/etc/locale.gen; locale-gen
+	eselect locale set "$GSD_LOCALE" || true
+	env-update
+	ln -sf "/usr/share/zoneinfo/$GSD_FUSO" /etc/localtime
+	sed -i 's/^keymap=.*/keymap="$GSD_TECLADO_TTY"/' /etc/conf.d/keymaps
+	mkdir -p /etc/X11/xorg.conf.d
+	printf 'Section "InputClass"\n Identifier "teclado"\n MatchIsKeyboard "on"\n Option "XkbLayout" "$GSD_TECLADO_X"\nEndSection\n' >/etc/X11/xorg.conf.d/00-teclado.conf
+	echo 'hostname="$MAQUINA"' >/etc/conf.d/hostname
+	echo "90" >&3; echo "# Criando usuário e serviços..." >&3
+	useradd -m -G wheel,audio,video,usb,portage,plugdev -s /bin/bash "$USUARIO" || useradd -m -G wheel,audio,video,portage -s /bin/bash "$USUARIO"
+	echo "permit persist :wheel" >/etc/doas.conf
+	echo "permit nopass :wheel cmd /usr/local/sbin/gsd-emerge" >>/etc/doas.conf
+	echo "permit nopass :wheel cmd /usr/local/sbin/gsd-egg-root" >>/etc/doas.conf
+	echo "permit nopass dev cmd /usr/local/sbin/gsd-egg-root" >>/etc/doas.conf
+	groupadd -f autologin
+	chmod 0400 /etc/doas.conf
+	sed -i 's/^DISPLAYMANAGER=.*/DISPLAYMANAGER="lightdm"/' /etc/conf.d/display-manager
+	for s in dbus elogind NetworkManager display-manager; do rc-update add \$s default || true; done
+	echo "95" >&3; echo "# Instalando o GRUB..." >&3
+	if [ "$UEFI" = 1 ]; then
+		grub-install --target=$GRUB_ALVO --efi-directory=/efi --bootloader-id=Gentoo
+		grub-install --target=$GRUB_ALVO --efi-directory=/efi --removable
+	else
+		grub-install --target=i386-pc "$DISCO"
+	fi
+	grub-mkconfig -o /boot/grub/grub.cfg
+	EOF
+	chroot "$ALVO" /bin/bash /root/gsd-chroot.sh
+	printf '%s:%s\n' "$USUARIO" "$SENHA" | chroot "$ALVO" chpasswd
+	rm -f "$ALVO/root/gsd-chroot.sh"
+	echo "100" >&3; echo "# Pronto! O Gentoo está instalado." >&3
+}
+
+set +e
+if gsd_tem_gui; then
+	( instalar 3>&1 >>"$LOG" 2>&1; echo $? >/tmp/gsd-rc ) |
+		zenity --progress --width=560 --title="Instalando o Gentoo" --text="Preparando..." \
+			--percentage=0 --auto-close --no-cancel 2>/dev/null
+	rc=$(cat /tmp/gsd-rc 2>/dev/null || echo 1)
+else
+	( instalar 3>&1 2>&1; echo $? >/tmp/gsd-rc ) | tee -a "$LOG"
+	rc=$(cat /tmp/gsd-rc 2>/dev/null || echo 1)
+fi
+set -e
+
+if [ "$rc" = 3 ] || grep -q 'No space left on device' "$LOG" 2>/dev/null; then
+	gsd_sem_espaco "(o disco $DISCO encheu durante a instalação)"
+	exit 1
+elif [ "$rc" != 0 ]; then
+	gsd_avisar "Instalar o Gentoo" "A instalação falhou (código $rc). Veja $LOG."
+	exit 1
+fi
+
+umount -R "$ALVO" || true
+if perguntar --question --title="Gentoo instalado" \
+	--text="Gentoo instalado! Reiniciar agora? Depois é só usar: o que faltar, o Gentoo instala na hora."; then
+	reboot
+fi

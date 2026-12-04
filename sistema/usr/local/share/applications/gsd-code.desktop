@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=VS Code
+Comment=Instala automaticamente na primeira vez que abrir
+Exec=gsd-ondemand code
+Icon=vscode
+Categories=Development;
+Terminal=false
