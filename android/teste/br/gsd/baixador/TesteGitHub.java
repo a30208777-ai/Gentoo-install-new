@@ -21,15 +21,15 @@ public class TesteGitHub {
 
         GitHubCliente gh = new GitHubCliente(base, base, t.token);
         ok(gh.usuario().equals("arthur-teste"), "lê o usuário");
-        ok(gh.acharCodespace() == null, "ainda sem Codespace");
+        ok(gh.acharCodespace() == null, "ignora Codespace de outra branch (sem o .devcontainer)");
         GitHubCliente.Codespace cs = gh.criarCodespace("basicLinux32gb");
-        ok(cs.nome.equals("gsd-abc123") && !cs.disponivel(), "cria o Codespace na branch do projeto");
+        ok(cs.nome.equals("gsd-abc123") && !cs.disponivel() && cs.branch.equals("main"), "cria o Codespace na main");
         ok(cs.urlTela().equals("https://gsd-abc123-8090.app.github.dev/"), "URL da tela (porta 8090)");
         int voltas = 0;
         while (!cs.disponivel() && voltas++ < 5) cs = gh.ver(cs.nome);
         ok(cs.disponivel(), "espera ficar Available");
         gh.desligar(cs.nome);
-        ok(gh.acharCodespace().estado.equals("Shutdown"), "desliga");
+        ok(gh.acharCodespace().nome.equals("gsd-abc123") && gh.acharCodespace().estado.equals("Shutdown"), "desliga (e acha o certo)");
         cs = gh.ligar(cs.nome);
         ok(!cs.estado.equals("Shutdown"), "liga de novo");
         try {

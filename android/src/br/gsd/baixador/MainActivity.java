@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
     private volatile boolean ocupadoCs;
 
     /** Client ID do OAuth App do GitHub (com "Device Flow" ligado). Público; vazio = o app pergunta. */
-    static final String GITHUB_CLIENT_ID = "";
+    static final String GITHUB_CLIENT_ID = "Ov23liuIoHbewufL9NmJ";
 
     // ---------- tela ----------
 
