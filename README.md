@@ -55,6 +55,25 @@ de 1,9 GB com um índice `gsd-isos.json`. Código em `android/` (Java puro, sem 
 `android/testar.sh` testa a escolha; `android/construir-apk.sh` monta o APK com o SDK do Android.
 O workflow `publicar.yml` publica a release e o APK.
 
+## Rodar a ISO com o start.py (Termux ou PC)
+
+`start.py` liga a ISO no QEMU, pega cada frame da máquina (protocolo VNC, direto do QEMU) e
+mostra no navegador do celular, com **toque** (vira mouse) e **teclado do Android**. Só usa a
+biblioteca padrão do Python.
+
+```sh
+pkg install python qemu-system-aarch64-headless qemu-utils   # Termux
+python start.py                 # acha a gsd-arm64.iso (Downloads) ou use --iso CAMINHO / --baixar
+python start.py --gravar quadros  # também salva cada frame como PNG
+```
+
+- Toque = clique · arrastar = arrastar · segurar = botão direito · dois dedos = rolar.
+- ⌨ abre o teclado do Android. O texto vai como teclas físicas no layout do Gentoo
+  (ABNT2 por padrão; `--teclado us` para US), então `ç`, acentos, `:` e `#` saem certos.
+- A barra tem Ctrl/Alt/Shift (fixam até a próxima tecla), Esc, Tab, setas, **Ctrl+8 #** e **ONEMO**.
+- Usa metade da RAM (1 a 4 GB) e até 4 núcleos; disco virtual em `~/gsd/disco.qcow2`.
+- A página só escuta em 127.0.0.1 (só o próprio aparelho acessa).
+
 ## Gerar a ISO
 
 Num Linux (mesma arquitetura da ISO), como root, com internet e ~25 GB livres:

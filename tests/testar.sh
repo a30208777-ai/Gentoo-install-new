@@ -146,7 +146,7 @@ saida=$(GSD_SEM_GANCHO=1 bash -c ". '$R/sistema/etc/bash/bashrc.d/gsd.sh'; coman
 [ $rc = 127 ] && [[ "$saida" == *"comando não encontrado"* ]] && ok "gancho do bash" || falha "gancho ($rc): $saida"
 
 # --- jogo (Python) ---
-for t in "$R"/tests/test_jogo*.py; do
+for t in "$R"/tests/test_*.py; do
 	if python3 -B "$t" >"$T/py.log" 2>&1; then ok "$(basename "$t")"; else falha "$(basename "$t")"; cat "$T/py.log"; fi
 done
 
