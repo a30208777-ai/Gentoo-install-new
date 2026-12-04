@@ -48,6 +48,11 @@ jobs:
       - name: Ferramentas
         run: |
           python3 -m pip install -q -r nuvem/requirements.txt pytest
+      - name: Cache do org.json (testes; o Maven Central às vezes devolve 429)
+        uses: actions/cache@v4
+        with:
+          path: android/build-teste
+          key: org-json-20231013
       - name: Testes (API gsd-nuvem e app)
         run: |
           (cd nuvem && python3 -m pytest -q test_app.py)

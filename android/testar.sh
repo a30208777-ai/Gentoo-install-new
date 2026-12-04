@@ -8,7 +8,8 @@ J="$A/build-teste/json-20231013.jar"
 if [ ! -f "$J" ]; then
 	mkdir -p "$(dirname "$J")"
 	c=org/json/json/20231013/json-20231013.jar
-	for url in "https://repo1.maven.org/maven2/$c" "https://repo.maven.apache.org/maven2/$c"; do
+	for url in "https://maven-central.storage-download.googleapis.com/maven2/$c" \
+		"https://repo1.maven.org/maven2/$c" "https://repo.maven.apache.org/maven2/$c"; do
 		curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o "$J" "$url" && break
 	done
 	[ -s "$J" ] || { echo "não consegui baixar o org.json" >&2; exit 1; }
