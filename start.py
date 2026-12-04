@@ -20,6 +20,7 @@ import http.server
 import json
 import os
 import platform
+import queue
 import shutil
 import signal
 import socket
@@ -300,6 +301,11 @@ def png(largura, altura, rgbx):
             + bloco(b"IEND", b""))
 
 
+# O teclado emulado do QEMU tem uma fila pequena: numa máquina lenta (emulada), teclas mandadas
+# de uma vez enchem a fila e as que sobram somem. Por isso as teclas saem num ritmo fixo.
+INTERVALO_TECLA = 0.02
+
+
 class Tela:
     """Cliente VNC: guarda o framebuffer, conta os frames e manda toque/teclado."""
 
@@ -317,6 +323,7 @@ class Tela:
         self.vivo = False
         self.clientes = set()          # telas conectadas por WebSocket (cada uma com o seu "dano")
         self.foco = (0, 0)             # último toque/mouse: essa região vai primeiro
+        self.fila_teclas = queue.Queue()  # bytes (evento) ou float (pausa, para atalhos)
         if gravar:
             os.makedirs(gravar, exist_ok=True)
 
@@ -357,6 +364,7 @@ class Tela:
         # e QEMU Extended Key Event (-258: teclas físicas)
         self.sock.sendall(struct.pack(">BxHiiii", 2, 4, 0, 1, -223, -258))
         self.vivo = True
+        threading.Thread(target=self._teclas, daemon=True).start()
         self.pedir(incremental=False)
 
     def _ler(self, n):
@@ -464,13 +472,25 @@ class Tela:
         with self.envio:
             self.sock.sendall(struct.pack(">BBHH", 5, botoes, x, y))
 
+    def _teclas(self):
+        """Manda as teclas da fila no ritmo que a máquina aguenta."""
+        try:
+            while True:
+                item = self.fila_teclas.get()
+                if isinstance(item, float):
+                    time.sleep(item)
+                    continue
+                with self.envio:
+                    self.sock.sendall(item)
+                time.sleep(INTERVALO_TECLA)
+        except OSError:
+            pass
+
     def tecla(self, sym, apertada):
-        with self.envio:
-            self.sock.sendall(struct.pack(">BBxxI", 4, int(apertada), sym))
+        self.fila_teclas.put(struct.pack(">BBxxI", 4, int(apertada), sym))
 
     def fisica(self, code, apertada, sym=0):
-        with self.envio:
-            self.sock.sendall(struct.pack(">BBHII", 255, 0, int(apertada), sym, code))
+        self.fila_teclas.put(struct.pack(">BBHII", 255, 0, int(apertada), sym, code))
 
     def nome(self, k, apertada):
         """Uma tecla pelo nome (Control, Enter, 'a'...), apertando ou soltando, sem Shift automático."""
@@ -520,7 +540,7 @@ class Tela:
             # segura todas as teclas juntas e solta depois (ex.: ONEMO = Ctrl+6+7+8+0+Alt)
             for k in e["k"]:
                 self.nome(k, True)
-            time.sleep(float(e.get("segurar", 0.4)))
+            self.fila_teclas.put(float(e.get("segurar", 0.4)))  # segura (na fila, depois de apertar)
             for k in reversed(e["k"]):
                 self.nome(k, False)
 
