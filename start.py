@@ -507,6 +507,12 @@ PAGINA = r"""<!doctype html>
  <button data-k="Enter">⏎</button><button data-k="Backspace">⌫</button>
  <button id="ctrl8">Ctrl+8 #</button><button id="onemo">ONEMO</button>
  <button data-a='["Control","Alt","Delete"]'>Ctrl+Alt+Del</button>
+ <button data-a='["Control","Alt","F7"]' title="volta para a tela gráfica">Ctrl+Alt+F7</button>
+ <button data-a='["Control","Alt","F1"]' title="console de texto">Ctrl+Alt+F1</button>
+ <button data-k="F1">F1</button><button data-k="F2">F2</button><button data-k="F3">F3</button>
+ <button data-k="F4">F4</button><button data-k="F5">F5</button><button data-k="F6">F6</button>
+ <button data-k="F7">F7</button><button data-k="F8">F8</button><button data-k="F9">F9</button>
+ <button data-k="F10">F10</button><button data-k="F11">F11</button><button data-k="F12">F12</button>
 </div>
 <script>
 const c=document.getElementById('c'),g=c.getContext('2d'),info=document.getElementById('info');

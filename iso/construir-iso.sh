@@ -89,6 +89,9 @@ echo "$GSD_LOCALE UTF-8" >>/etc/locale.gen; locale-gen; eselect locale set "$GSD
 env-update  # aplica /etc/env.d/99gsd (GTK4 por software)
 ln -sf "/usr/share/zoneinfo/$GSD_FUSO" /etc/localtime
 sed -i 's/^keymap=.*/keymap="$GSD_TECLADO_TTY"/' /etc/conf.d/keymaps
+# teclado também na tela gráfica do live (antes só o console de texto era ABNT2)
+mkdir -p /etc/X11/xorg.conf.d
+printf 'Section "InputClass"\n Identifier "teclado"\n MatchIsKeyboard "on"\n Option "XkbLayout" "$GSD_TECLADO_X"\nEndSection\n' >/etc/X11/xorg.conf.d/00-teclado.conf
 # aviso na área de trabalho
 mkdir -p /home/gentoo/Desktop
 printf '[Desktop Entry]\nType=Application\nName=Instalar o Gentoo\nExec=gsd-instalar\nIcon=system-software-install\n' >/home/gentoo/Desktop/instalar-gentoo.desktop
