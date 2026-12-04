@@ -1,0 +1,5 @@
+# Gentoo Sob Demanda: links abrem no Firefox, instalado na hora no 1º uso
+[Default Applications]
+x-scheme-handler/http=gsd-firefox.desktop
+x-scheme-handler/https=gsd-firefox.desktop
+text/html=gsd-firefox.desktop

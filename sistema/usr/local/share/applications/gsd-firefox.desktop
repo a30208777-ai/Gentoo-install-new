@@ -2,7 +2,8 @@
 Type=Application
 Name=Firefox
 Comment=Instala automaticamente na primeira vez que abrir
-Exec=gsd-ondemand firefox
+Exec=gsd-ondemand firefox %u
 Icon=firefox
 Categories=Network;WebBrowser;
 Terminal=false
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;

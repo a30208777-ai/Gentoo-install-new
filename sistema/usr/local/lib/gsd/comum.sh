@@ -36,7 +36,8 @@ esac
 # Arquivos do GSD copiados do live para o Gentoo instalado
 # shellcheck disable=SC2034 # usado pelo gsd-instalar-base
 GSD_ARQUIVOS="etc/gsd/gsd.conf etc/gsd/sxhkdrc etc/gsd/cmdmap etc/bash/bashrc.d/gsd.sh \
-etc/xdg/autostart/gsd-atalho.desktop etc/env.d/99gsd usr/local/lib/gsd usr/local/bin/gsd-ondemand \
+etc/xdg/autostart/gsd-atalho.desktop etc/env.d/99gsd etc/xdg/xfce4/helpers.rc etc/xdg/mimeapps.list \
+usr/local/share/xfce4 usr/local/lib/gsd usr/local/bin/gsd-ondemand \
 usr/local/bin/gsd-atalho usr/local/bin/gsd-executar usr/local/sbin/gsd-emerge \
 usr/local/share/applications usr/local/bin/gsd-jogo usr/local/bin/gsd-egg-sessao \
 usr/local/sbin/gsd-egg-root etc/xdg/autostart/gsd-egg.desktop"
