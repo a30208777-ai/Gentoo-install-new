@@ -27,6 +27,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -98,12 +99,17 @@ def tem_kvm():
     return os.access("/dev/kvm", os.R_OK | os.W_OK)
 
 
-def comando_qemu(arch, iso, disco, mem, cpus, display, firmware=None, keymap=None, kvm=False):
-    """Linha de comando do QEMU (testável)."""
+PORTA_OPT = 8090  # porta do /opt/gsd dentro do Gentoo
+
+
+def comando_qemu(arch, iso, disco, mem, cpus, qmp_porta, opt_porta, firmware=None, kvm=False):
+    """Linha de comando do QEMU (testável). Sem VNC: a tela vem do /opt (versão normal, pela
+    rede da máquina) ou do print do QEMU pelo QMP (versão de recuperação)."""
     if arch == "arm64":
+        # ramfb: tela desde o firmware (logo, GRUB, boot) — a virtio-gpu só acendia com o driver do Linux
         c = ["qemu-system-aarch64", "-M", "virt", "-cpu", "host" if kvm else "max",
              "-accel", "kvm" if kvm else "tcg,thread=multi,tb-size=256", "-bios", firmware,
-             "-device", "virtio-gpu-pci", "-device", "qemu-xhci", "-device", "usb-kbd"]
+             "-device", "ramfb", "-device", "qemu-xhci", "-device", "usb-kbd"]
     else:
         c = ["qemu-system-x86_64", "-machine", "q35", "-accel", "kvm" if kvm else "tcg",
              "-cpu", "host" if kvm else "max", "-vga", "std", "-device", "qemu-xhci"]
@@ -119,19 +125,17 @@ def comando_qemu(arch, iso, disco, mem, cpus, display, firmware=None, keymap=Non
         else:
             c += ["-drive", f"if=none,id=cd,media=cdrom,readonly=on,file={iso}",
                   "-device", "ide-cd,drive=cd,bootindex=1"]
-    c += ["-netdev", "user,id=rede", "-device", "virtio-net-pci,netdev=rede",
-          "-vnc", f"127.0.0.1:{display}", "-monitor", "none", "-serial", "none"]
-    if keymap:
-        c += ["-k", keymap]
+    c += ["-netdev", f"user,id=rede,hostfwd=tcp:127.0.0.1:{opt_porta}-:{PORTA_OPT}",
+          "-device", "virtio-net-pci,netdev=rede",
+          "-display", "none", "-qmp", f"tcp:127.0.0.1:{qmp_porta},server=on,wait=off",
+          "-monitor", "none", "-serial", "none"]
     return c
 
 
-def display_livre():
-    for d in range(10, 60):
-        with socket.socket() as s:
-            if s.connect_ex(("127.0.0.1", 5900 + d)) != 0:
-                return d
-    raise SystemExit("nenhuma porta VNC livre")
+def porta_livre():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def achar_iso(arch, explicita):
@@ -209,7 +213,7 @@ def baixar_iso(arch, pasta, indice=None):
     return destino
 
 
-# ---------------------------------------------------------------- tela (cliente VNC/RFB)
+# ---------------------------------------------------------------- tela (print + teclado/toque, sem VNC)
 
 def keysym(ch):
     """Caractere -> keysym X11 (Latin-1 é o próprio código; o resto, 0x01000000 + código)."""
@@ -306,150 +310,79 @@ def png(largura, altura, rgbx):
 INTERVALO_TECLA = 0.02
 
 
-class Tela:
-    """Cliente VNC: guarda o framebuffer, conta os frames e manda toque/teclado."""
+class TelaBase:
+    """O que é comum às duas fontes de tela: compara prints por blocos, guarda o último, avisa
+    as páginas conectadas do que mudou e manda teclado/toque num ritmo que a máquina aguenta."""
 
-    def __init__(self, host, porta, gravar=None, layout="br"):
-        self.host, self.porta, self.gravar = host, porta, gravar
+    BLOCO = 64  # altura das faixas / largura dos blocos da comparação
+
+    def __init__(self, gravar=None, layout="br"):
+        self.gravar = gravar
         self.mapa = mapa_layout(layout)
-        self.ext = False  # o QEMU aceitou teclas físicas (Extended Key Event)?
+        self.ext = True
         self.largura = self.altura = 0
-        self.fb = bytearray()
+        self.fb = bytearray()          # R,G,B,X por pixel
         self.quadro = 0
         self.cond = threading.Condition()
         self.png_cache = (-1, b"")
-        self.envio = threading.Lock()
-        self.sock = None
         self.vivo = False
-        self.clientes = set()          # telas conectadas por WebSocket (cada uma com o seu "dano")
+        self.clientes = set()          # páginas conectadas por WebSocket
         self.foco = (0, 0)             # último toque/mouse: essa região vai primeiro
-        self.fila_teclas = queue.Queue()  # bytes (evento) ou float (pausa, para atalhos)
+        self.fila_teclas = queue.Queue()
+        self.ultima_entrada = 0.0
         if gravar:
             os.makedirs(gravar, exist_ok=True)
 
-    # --- conexão ---
-    def conectar(self, espera=60):
-        fim = time.time() + espera
-        while True:
-            try:
-                self.sock = socket.create_connection((self.host, self.porta), timeout=5)
-                break
-            except OSError:
-                if time.time() > fim:
-                    raise
-                time.sleep(0.3)
-        self.sock.settimeout(None)
-        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        versao = self._ler(12)
-        if not versao.startswith(b"RFB "):
-            raise ConnectionError(f"não é um servidor VNC: {versao!r}")
-        self.sock.sendall(b"RFB 003.008\n")
-        n = self._ler(1)[0]
-        if n == 0:
-            raise ConnectionError(self._ler(struct.unpack(">I", self._ler(4))[0]).decode())
-        tipos = self._ler(n)
-        if 1 not in tipos:
-            raise ConnectionError("o VNC pede senha (o start.py liga o QEMU sem senha, só em 127.0.0.1)")
-        self.sock.sendall(b"\x01")
-        if struct.unpack(">I", self._ler(4))[0] != 0:
-            raise ConnectionError("VNC recusou a conexão")
-        self.sock.sendall(b"\x01")  # ClientInit: compartilhado
-        w, h = struct.unpack(">HH", self._ler(4))
-        self._ler(16)  # formato do servidor (vamos pedir o nosso)
-        self._ler(struct.unpack(">I", self._ler(4))[0])  # nome
-        self._redimensionar(w, h)
-        # 32 bits, R no byte 0, G no 1, B no 2 (little-endian, deslocamentos 0/8/16)
-        self.sock.sendall(struct.pack(">BxxxBBBBHHHBBBxxx", 0, 32, 24, 0, 1, 255, 255, 255, 0, 8, 16))
-        # Raw, CopyRect, DesktopSize (a tela muda de tamanho quando o Gentoo liga o vídeo)
-        # e QEMU Extended Key Event (-258: teclas físicas)
-        self.sock.sendall(struct.pack(">BxHiiii", 2, 4, 0, 1, -223, -258))
-        self.vivo = True
-        threading.Thread(target=self._teclas, daemon=True).start()
-        self.pedir(incremental=False)
-
-    def _ler(self, n):
-        buf = bytearray()
-        while len(buf) < n:
-            parte = self.sock.recv(n - len(buf))
-            if not parte:
-                raise ConnectionError("a máquina fechou a tela")
-            buf += parte
-        return bytes(buf)
-
-    def _redimensionar(self, w, h):
+    # --- prints -> o que mudou ---
+    def novo_print(self, w, h, rgbx):
+        """Compara com o print anterior (faixas de linhas, depois blocos) e anota o que mudou."""
         with self.cond:
-            self.largura, self.altura = w, h
-            self.fb = bytearray(w * h * 4)
-            for c in self.clientes:
-                c.tudo = True
+            if (w, h) != (self.largura, self.altura):
+                self.largura, self.altura, self.fb = w, h, bytearray(rgbx)
+                for c in self.clientes:
+                    c.tudo = True
+                self._fim_quadro([])
+                return
+            mudou, antigo, linha, B = [], self.fb, w * 4, self.BLOCO
+            for y0 in range(0, h, B):
+                y1 = min(h, y0 + B)
+                linhas = [y for y in range(y0, y1) if rgbx[y * linha:(y + 1) * linha] != antigo[y * linha:(y + 1) * linha]]
+                if not linhas:
+                    continue
+                ya, yb = linhas[0], linhas[-1] + 1
+                inicio = None
+                for x0 in range(0, w, B):
+                    bw = min(B, w - x0)
+                    dif = any(rgbx[(y * w + x0) * 4:(y * w + x0 + bw) * 4] != antigo[(y * w + x0) * 4:(y * w + x0 + bw) * 4]
+                              for y in linhas)
+                    if dif and inicio is None:
+                        inicio = x0
+                    if not dif and inicio is not None:
+                        mudou.append((inicio, ya, x0 - inicio, yb - ya))
+                        inicio = None
+                if inicio is not None:
+                    mudou.append((inicio, ya, w - inicio, yb - ya))
+            if not mudou:
+                return
+            self.fb = bytearray(rgbx)
+            self._fim_quadro(mudou)
 
-    def pedir(self, incremental=True):
-        with self.envio:
-            self.sock.sendall(struct.pack(">BBHHHH", 3, int(incremental), 0, 0, self.largura, self.altura))
-
-    # --- recebendo frames ---
-    def rodar(self):
-        try:
-            while True:
-                tipo = self._ler(1)[0]
-                if tipo == 0:
-                    self._atualizacao()
-                    self.pedir()
-                elif tipo == 1:  # SetColourMapEntries (não usado em true color)
-                    _, _, n = struct.unpack(">BHH", self._ler(5))
-                    self._ler(n * 6)
-                elif tipo == 2:  # Bell
-                    pass
-                elif tipo == 3:  # ServerCutText
-                    self._ler(3)
-                    self._ler(struct.unpack(">I", self._ler(4))[0])
-                else:
-                    raise ConnectionError(f"mensagem VNC desconhecida: {tipo}")
-        except (ConnectionError, OSError):
-            self.vivo = False
-            with self.cond:
-                self.cond.notify_all()
-
-    def _atualizacao(self):
-        _, n = struct.unpack(">BH", self._ler(3))
-        mudou = []  # retângulos que mudaram nesta atualização
-        for _ in range(n):
-            x, y, w, h, enc = struct.unpack(">HHHHi", self._ler(12))
-            if enc in (0, 1) and w and h:
-                mudou.append((x, y, w, h))
-            if enc == 0:  # Raw
-                dados = self._ler(w * h * 4)
-                with self.cond:
-                    W = self.largura
-                    for r in range(h):
-                        i = ((y + r) * W + x) * 4
-                        self.fb[i:i + w * 4] = dados[r * w * 4:(r + 1) * w * 4]
-            elif enc == 1:  # CopyRect
-                sx, sy = struct.unpack(">HH", self._ler(4))
-                with self.cond:
-                    W = self.largura
-                    linhas = [bytes(self.fb[((sy + r) * W + sx) * 4:((sy + r) * W + sx + w) * 4]) for r in range(h)]
-                    for r, l in enumerate(linhas):
-                        i = ((y + r) * W + x) * 4
-                        self.fb[i:i + w * 4] = l
-            elif enc == -223:  # DesktopSize
-                self._redimensionar(w, h)
-            elif enc == -258:  # o QEMU confirmou as teclas físicas
-                self.ext = True
-            else:
-                raise ConnectionError(f"codificação VNC inesperada: {enc}")
-        with self.cond:
-            self.quadro += 1
-            for c in self.clientes:
-                c.dano.extend(mudou)
-            self.cond.notify_all()
+    def _fim_quadro(self, mudou):  # com self.cond
+        self.quadro += 1
+        for c in self.clientes:
+            c.dano.extend(mudou)
+        self.cond.notify_all()
         if self.gravar:
-            q, dados = self.frame_png()
-            with open(os.path.join(self.gravar, f"quadro_{q:07d}.png"), "wb") as f:
+            dados = png(self.largura, self.altura, self.fb)
+            with open(os.path.join(self.gravar, f"quadro_{self.quadro:07d}.png"), "wb") as f:
                 f.write(dados)
 
+    def intervalo(self):
+        """Mexeu agora há pouco: prints rápidos; parado: mais devagar (a página recebe o tique)."""
+        return 0.1 if time.monotonic() - self.ultima_entrada < 3 else 0.4
+
     def recorte(self, x, y, w, h):
-        """Pixels (R,G,B,X) de uma região do framebuffer (chamar com self.cond)."""
+        """Pixels (R,G,B,X) de uma região (chamar com self.cond)."""
         W = self.largura
         return b"".join(bytes(self.fb[((y + r) * W + x) * 4:((y + r) * W + x + w) * 4]) for r in range(h))
 
@@ -464,67 +397,24 @@ class Tela:
             self.cond.wait_for(lambda: self.quadro > depois or not self.vivo, timeout=segundos)
         return self.frame_png()
 
-    # --- toque e teclado ---
-    def ponteiro(self, x, y, botoes):
-        x = max(0, min(self.largura - 1, int(x)))
-        y = max(0, min(self.altura - 1, int(y)))
-        self.foco = (x, y)
-        with self.envio:
-            self.sock.sendall(struct.pack(">BBHH", 5, botoes, x, y))
-
+    # --- entrada: fila com ritmo fixo ---
     def _teclas(self):
-        """Manda as teclas da fila no ritmo que a máquina aguenta."""
         try:
             while True:
                 item = self.fila_teclas.get()
                 if isinstance(item, float):
                     time.sleep(item)
                     continue
-                with self.envio:
-                    self.sock.sendall(item)
+                self.executar(item)
                 time.sleep(INTERVALO_TECLA)
-        except OSError:
+        except (OSError, ConnectionError):
             pass
 
-    def tecla(self, sym, apertada):
-        self.fila_teclas.put(struct.pack(">BBxxI", 4, int(apertada), sym))
-
-    def fisica(self, code, apertada, sym=0):
-        self.fila_teclas.put(struct.pack(">BBHII", 255, 0, int(apertada), sym, code))
-
-    def nome(self, k, apertada):
-        """Uma tecla pelo nome (Control, Enter, 'a'...), apertando ou soltando, sem Shift automático."""
-        if self.ext and (k in XT or (len(k) == 1 and k.lower() in self.mapa)):
-            code = XT.get(k) or self.mapa[k.lower()][-1][0]
-            self.fisica(code, apertada, TECLAS.get(k) or (keysym(k) if len(k) == 1 else 0))
-            return True
-        sym = TECLAS.get(k) or (keysym(k) if len(k) == 1 else None)
-        if sym is None:
-            return False
-        self.tecla(sym, apertada)
-        return True
-
-    def digitar(self, ch):
-        """Um caractere completo: aperta Shift / tecla morta quando o layout pede."""
-        if ch == "\n":
-            ch = "Enter"
-        if self.ext and (ch in XT or ch in self.mapa):
-            passos = [(XT[ch], False)] if ch in XT else self.mapa[ch]
-            sym = TECLAS.get(ch) or (keysym(ch) if len(ch) == 1 else 0)
-            for code, shift in passos:
-                if shift:
-                    self.fisica(XT["Shift"], True, TECLAS["Shift"])
-                self.fisica(code, True, sym)
-                self.fisica(code, False, sym)
-                if shift:
-                    self.fisica(XT["Shift"], False, TECLAS["Shift"])
-            return
-        sym = TECLAS.get(ch) or (keysym(ch) if len(ch) == 1 else None)
-        if sym is not None:
-            self.tecla(sym, True)
-            self.tecla(sym, False)
+    def iniciar_entrada(self):
+        threading.Thread(target=self._teclas, daemon=True).start()
 
     def evento(self, e):
+        self.ultima_entrada = time.monotonic()
         t = e.get("t")
         if t == "ponteiro":
             self.ponteiro(e["x"], e["y"], int(e.get("b", 0)))
@@ -537,12 +427,285 @@ class Tela:
             for ch in e["v"]:
                 self.digitar(ch)
         elif t == "atalho":
-            # segura todas as teclas juntas e solta depois (ex.: ONEMO = Ctrl+6+7+8+0+Alt)
             for k in e["k"]:
                 self.nome(k, True)
             self.fila_teclas.put(float(e.get("segurar", 0.4)))  # segura (na fila, depois de apertar)
             for k in reversed(e["k"]):
                 self.nome(k, False)
+
+    def estado(self):
+        return {"quadro": self.quadro, "largura": self.largura, "altura": self.altura, "vivo": self.vivo}
+
+
+class TelaQmp(TelaBase):
+    """Versão de RECUPERAÇÃO (fora do Gentoo): o próprio QEMU tira o print da tela (QMP
+    "screendump") num FIFO — sem VNC e sem gravar arquivo a cada quadro — e o toque/teclado
+    vão pelo QMP ("input-send-event": teclas físicas e mouse absoluto do usb-tablet)."""
+
+    def __init__(self, host, porta, gravar=None, layout="br"):
+        super().__init__(gravar, layout)
+        self.host, self.porta = host, porta
+        self.sock = self.arq = None
+        self.trava_qmp = threading.Lock()
+        self.botoes = 0
+        self.pasta = tempfile.mkdtemp(prefix="gsd-tela-")
+        self.cano = os.path.join(self.pasta, "tela.ppm")
+        try:
+            os.mkfifo(self.cano, 0o600)
+            self.fifo = True
+        except (OSError, AttributeError):
+            self.fifo = False
+
+    def conectar(self, espera=60):
+        fim = time.time() + espera
+        while True:
+            try:
+                self.sock = socket.create_connection((self.host, self.porta), timeout=5)
+                break
+            except OSError:
+                if time.time() > fim:
+                    raise
+                time.sleep(0.3)
+        self.sock.settimeout(30)
+        self.arq = self.sock.makefile("rwb")
+        ola = self.arq.readline()
+        if b"QMP" not in ola:
+            raise ConnectionError(f"não é o QMP do QEMU: {ola[:60]!r}")
+        self.comando({"execute": "qmp_capabilities"})
+        self.vivo = True
+        self.iniciar_entrada()
+
+    def comando(self, cmd):
+        with self.trava_qmp:
+            self.arq.write(json.dumps(cmd).encode() + b"\n")
+            self.arq.flush()
+            while True:
+                linha = self.arq.readline()
+                if not linha:
+                    raise ConnectionError("o QEMU fechou o QMP")
+                r = json.loads(linha)
+                if "return" in r:
+                    return r["return"]
+                if "error" in r:
+                    raise ConnectionError(r["error"].get("desc", str(r)))
+
+    def tirar_print(self):
+        lido = {}
+        if self.fifo:  # o leitor abre o cano antes; o QEMU escreve e fecha
+            def ler():
+                with open(self.cano, "rb") as f:
+                    lido["d"] = f.read()
+            t = threading.Thread(target=ler, daemon=True)
+            t.start()
+            self.comando({"execute": "screendump", "arguments": {"filename": self.cano}})
+            t.join(10)
+        else:
+            self.comando({"execute": "screendump", "arguments": {"filename": self.cano}})
+            with open(self.cano, "rb") as f:
+                lido["d"] = f.read()
+        return ler_ppm(lido.get("d", b""))
+
+    def rodar(self):
+        try:
+            while self.vivo:
+                t0 = time.monotonic()
+                w, h, rgbx = self.tirar_print()
+                self.novo_print(w, h, rgbx)
+                time.sleep(max(0.0, self.intervalo() - (time.monotonic() - t0)))
+        except (ConnectionError, OSError, ValueError):
+            pass
+        finally:
+            self.vivo = False
+            with self.cond:
+                self.cond.notify_all()
+
+    def executar(self, eventos):
+        self.comando({"execute": "input-send-event", "arguments": {"events": eventos}})
+
+    def ponteiro(self, x, y, botoes):
+        x = max(0, min(max(self.largura, 1) - 1, int(x)))
+        y = max(0, min(max(self.altura, 1) - 1, int(y)))
+        self.foco = (x, y)
+        ev = [{"type": "abs", "data": {"axis": "x", "value": x * 0x7FFF // max(self.largura - 1, 1)}},
+              {"type": "abs", "data": {"axis": "y", "value": y * 0x7FFF // max(self.altura - 1, 1)}}]
+        for i, nome in enumerate(("left", "middle", "right", "wheel-up", "wheel-down")):
+            bit = 1 << i
+            if (botoes & bit) != (self.botoes & bit):
+                ev.append({"type": "btn", "data": {"down": bool(botoes & bit), "button": nome}})
+        self.botoes = botoes
+        self.executar(ev)  # mouse sem fila: na hora
+
+    def fisica(self, code, apertada):
+        self.fila_teclas.put([{"type": "key", "data": {"down": apertada, "key": {"type": "number", "data": code}}}])
+
+    def nome(self, k, apertada):
+        code = XT.get(k) or (self.mapa[k.lower()][-1][0] if len(k) == 1 and k.lower() in self.mapa else None)
+        if code:
+            self.fisica(code, apertada)
+
+    def digitar(self, ch):
+        if ch == "\n":
+            ch = "Enter"
+        passos = [(XT[ch], False)] if ch in XT else self.mapa.get(ch)
+        for code, shift in passos or []:
+            if shift:
+                self.fisica(XT["Shift"], True)
+            self.fisica(code, True)
+            self.fisica(code, False)
+            if shift:
+                self.fisica(XT["Shift"], False)
+
+
+def ler_ppm(d):
+    """PPM (P6) -> (largura, altura, R,G,B,X)."""
+    if d[:2] != b"P6":
+        raise ValueError("o print não é PPM")
+    campos, i = [], 2
+    while len(campos) < 3:
+        while d[i:i + 1].isspace():
+            i += 1
+        if d[i:i + 1] == b"#":
+            i = d.index(b"\n", i) + 1
+            continue
+        j = i
+        while d[j:j + 1].isdigit():
+            j += 1
+        campos.append(int(d[i:j]))
+        i = j
+    i += 1
+    w, h = campos[0], campos[1]
+    rgb = d[i:i + w * h * 3]
+    if len(rgb) < w * h * 3:
+        raise ValueError("print cortado")
+    rgbx = bytearray(w * h * 4)
+    rgbx[0::4], rgbx[1::4], rgbx[2::4] = rgb[0::3], rgb[1::3], rgb[2::3]
+    return w, h, rgbx
+
+
+# nomes de tecla do navegador -> keysym do X (para o xdotool, dentro do Gentoo)
+NOMES_X = {"Enter": "Return", "Backspace": "BackSpace", "ArrowLeft": "Left", "ArrowRight": "Right",
+           "ArrowUp": "Up", "ArrowDown": "Down", "Control": "Control_L", "Alt": "Alt_L", "Shift": "Shift_L",
+           "Meta": "Super_L", "Super": "Super_L", "PageUp": "Prior", "PageDown": "Next", "Escape": "Escape",
+           "Tab": "Tab", "Delete": "Delete", "Home": "Home", "End": "End", "Insert": "Insert", " ": "space",
+           **{f"F{n}": f"F{n}" for n in range(1, 13)}}
+
+
+class TelaX(TelaBase):
+    """Versão NORMAL (dentro do Gentoo, em /opt/gsd): tira o print da tela do X — da placa de
+    vídeo de verdade ou da placa falsa (driver dummy) — com xwd, e manda toque/teclado com xdotool.
+    Funciona mesmo quando a máquina virtual não mostra imagem nenhuma."""
+
+    def __init__(self, display=":0", gravar=None, placa="real"):
+        super().__init__(gravar, "br")
+        self.display, self.placa = display, placa
+        self.botoes = 0
+
+    def ambiente(self):
+        env = dict(os.environ, DISPLAY=self.display, LC_ALL="C.UTF-8")  # xdotool lê o texto em UTF-8
+        auth = xauthority(self.display)
+        if auth:
+            env["XAUTHORITY"] = auth
+        return env
+
+    def tirar_print(self):
+        r = subprocess.run(["xwd", "-root", "-silent"], capture_output=True, env=self.ambiente(), timeout=10)
+        if r.returncode != 0:
+            raise ConnectionError(r.stderr.decode(errors="replace").strip() or "xwd falhou")
+        return ler_xwd(r.stdout)
+
+    def rodar(self):
+        self.vivo = True
+        self.iniciar_entrada()
+        falhas = 0
+        while True:
+            t0 = time.monotonic()
+            try:
+                w, h, rgbx = self.tirar_print()
+                self.novo_print(w, h, rgbx)
+                falhas = 0
+            except (ConnectionError, OSError, ValueError, subprocess.TimeoutExpired):
+                falhas += 1  # o X ainda não subiu (ou reiniciou): tenta de novo
+                time.sleep(min(5, falhas))
+                continue
+            time.sleep(max(0.0, self.intervalo() - (time.monotonic() - t0)))
+
+    def executar(self, args):
+        subprocess.run(["xdotool", *args], env=self.ambiente(), capture_output=True, timeout=10)
+
+    def ponteiro(self, x, y, botoes):
+        x = max(0, min(max(self.largura, 1) - 1, int(x)))
+        y = max(0, min(max(self.altura, 1) - 1, int(y)))
+        self.foco = (x, y)
+        args = ["mousemove", str(x), str(y)]
+        for i, num in enumerate(("1", "2", "3", "4", "5")):
+            bit = 1 << i
+            if (botoes & bit) != (self.botoes & bit):
+                args += ["mousedown" if botoes & bit else "mouseup", num]
+        self.botoes = botoes
+        self.executar(args)
+
+    def nome(self, k, apertada):
+        sym = NOMES_X.get(k, k)
+        self.fila_teclas.put(["keydown" if apertada else "keyup", sym])
+
+    def digitar(self, ch):
+        if ch == "\n":
+            ch = "Enter"
+        if ch in NOMES_X:
+            self.fila_teclas.put(["key", NOMES_X[ch]])
+        elif ord(ch) < 128:
+            self.fila_teclas.put(["type", "--delay", "0", "--", ch])
+        else:
+            # acentos (ç, ã, é, €...): "type" perde a letra; "key U00E7" não. Maiúscula vai com Shift.
+            self.fila_teclas.put(["key", ("shift+" if ch != ch.lower() else "") + f"U{ord(ch):04X}"])
+
+    def estado(self):
+        return dict(super().estado(), placa=self.placa)
+
+
+def xauthority(display):
+    """O cookie do X que o lightdm usa (root lê): -auth do processo do Xorg."""
+    if os.environ.get("XAUTHORITY"):
+        return os.environ["XAUTHORITY"]
+    try:
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                args = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+            except OSError:
+                continue
+            if args and os.path.basename(args[0]).startswith(b"X") and display.encode() in args and b"-auth" in args:
+                return args[args.index(b"-auth") + 1].decode()
+    except OSError:
+        pass
+    return None
+
+
+def ler_xwd(d):
+    """Print do xwd (formato XWD, ZPixmap 24/32 bits) -> (largura, altura, R,G,B,X)."""
+    campos = struct.unpack(">25I", d[:100])
+    tam_cab, formato, prof = campos[0], campos[2], campos[3]
+    w, h, ordem, bpp, por_linha = campos[4], campos[5], campos[7], campos[11], campos[12]
+    masc = campos[14:17]
+    ncores = campos[19]
+    if formato != 2 or bpp != 32:
+        raise ValueError(f"xwd sem suporte (formato {formato}, {bpp} bits, profundidade {prof})")
+    ini = tam_cab + ncores * 12
+    img = d[ini:ini + por_linha * h]
+    if len(img) < por_linha * h:
+        raise ValueError("xwd cortado")
+    if por_linha != w * 4:
+        img = b"".join(img[y * por_linha:y * por_linha + w * 4] for y in range(h))
+
+    def byte_de(m):  # em que byte do pixel está esse canal
+        n = (m.bit_length() - 1) // 8
+        return n if ordem == 0 else 3 - n
+
+    rgbx = bytearray(w * h * 4)
+    for canal, m in enumerate(masc):
+        rgbx[canal::4] = img[byte_de(m)::4]
+    return w, h, rgbx
 
 
 # ---------------------------------------------------------------- envio por WebSocket
@@ -699,9 +862,16 @@ PAGINA = r"""<!doctype html>
  #ligando button{border:0;border-radius:8px;background:#333;color:#bbb;padding:10px 16px;font-size:14px}
  @keyframes gira{to{transform:rotate(360deg)}}
  #arrastar{display:none} body.controle #arrastar{display:inline-block}
+ #aviso{display:none;position:fixed;left:8px;right:8px;top:8px;z-index:8;background:#3b2f12;color:#ffe2a6;
+   border:1px solid #a7802c;border-radius:10px;padding:12px 40px 12px 14px;font-size:15px;line-height:1.4}
+ #aviso.ativo{display:block} #aviso.bom{background:#163222;color:#bff0cf;border-color:#3c8a5a}
+ #aviso button{position:absolute;right:6px;top:6px;border:0;background:none;color:inherit;font-size:20px}
+ #versao{position:fixed;top:4px;left:6px;font-size:11px;opacity:.6;z-index:2}
 </style></head><body>
 <div id="tela"><canvas id="c" width="640" height="480"></canvas></div>
 <div id="info">ligando...</div>
+<div id="versao"></div>
+<div id="aviso"><span id="avisoTexto"></span><button id="fecharAviso">✕</button></div>
 <div id="touchpad">Touchpad<br>arrastar o dedo: mexe o mouse · tocar: clique<br>
  2 dedos: tocar = botão direito · arrastar = rolar<br>⌨ teclado · ✥ setas</div>
 <div id="ligando" class="ativo"><div class="roda"></div><div>Ligando TV controle…</div>
@@ -733,9 +903,12 @@ const c=document.getElementById('c'),g=c.getContext('2d'),info=document.getEleme
 const ent=document.getElementById('entrada');
 let quadro=0, W=640, H=480, mods={};
 let ws=null, falhasWs=0, n=0, t0=performance.now(), fila=Promise.resolve();
+// fonte da tela: '/g' = versão NORMAL (o /opt/gsd dentro do Gentoo, placa real ou falsa);
+// '' = versão de RECUPERAÇÃO (o print que o próprio QEMU tira). O servidor diz qual usar.
+let fonte='', geracao=0;
 function manda(evs){
   if(ws&&ws.readyState===1){ws.send(JSON.stringify(evs));return;}
-  fetch('/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(evs)});
+  fetch(fonte+'/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(evs)});
 }
 function contar(q){ // um "quadro" = um lote de regiões (ou o tique de 1 s): nunca 0 fps
   quadro=q; n++;
@@ -744,8 +917,10 @@ function contar(q){ // um "quadro" = um lote de regiões (ou o tique de 1 s): nu
 }
 // ---- quadros empurrados pelo servidor (WebSocket): só as regiões que mudaram ----
 function conectar(){
-  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
+  const minha=geracao;
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+fonte+'/ws');
   ws.binaryType='arraybuffer';
+  ws.geracao=minha;
   ws.onopen=()=>{falhasWs=0;info.textContent='conectado';};
   ws.onmessage=e=>{
     const d=new DataView(e.data), tipo=d.getUint8(0);
@@ -759,7 +934,8 @@ function conectar(){
       g.drawImage(img,x,y); if(ultimo){contar(q); if(modo==='tv')avisarTvPronta();}
     }).catch(()=>{});
   };
-  ws.onclose=()=>{ws=null;falhasWs++;
+  ws.onclose=e=>{if(e.target.geracao!==geracao)return; // trocou de versão: o novo já conectou
+    ws=null;falhasWs++;
     if(falhasWs>=3){info.textContent='sem WebSocket: modo pedindo quadro a quadro';frames();return;}
     info.textContent='reconectando...';setTimeout(conectar,1000);};
 }
@@ -767,7 +943,7 @@ function conectar(){
 async function frames(){
   for(;;){
     try{
-      const r=await fetch('/frame?depois='+quadro,{cache:'no-store'});
+      const r=await fetch(fonte+'/frame?depois='+quadro,{cache:'no-store'});
       if(r.status==204){info.textContent='máquina desligada';await new Promise(s=>setTimeout(s,1000));continue;}
       const q=+r.headers.get('X-Quadro');
       const img=await createImageBitmap(await r.blob());
@@ -776,6 +952,35 @@ async function frames(){
     }catch(e){info.textContent='reconectando...';await new Promise(s=>setTimeout(s,1000));}
   }
 }
+// ---- vigia: versão normal ou de recuperação (troca na hora e explica o que aconteceu) ----
+let avisoVisto=-1;
+const aviso=document.getElementById('aviso'),versao=document.getElementById('versao');
+document.getElementById('fecharAviso').onclick=()=>aviso.classList.remove('ativo');
+function trocarFonte(nova){
+  if(nova===fonte)return;
+  fonte=nova; geracao++; falhasWs=0;
+  if(ws){const v=ws;ws=null;try{v.close();}catch(_){}}
+  if(modo!=='controle')conectar(); // o controle só manda toque/teclado (por fonte+'/entrada')
+}
+async function vigiar(){
+  try{
+    const e=await (await fetch('/estado',{cache:'no-store'})).json();
+    if(e.modo){
+      versao.textContent=e.modo==='normal'?('versão normal · /opt'+(e.placa==='falsa'?' · placa de vídeo falsa':''))
+        :e.modo==='recuperacao'?'versão de recuperação':'ligando…';
+      trocarFonte(e.fonte==='g'?'/g':'');
+      if(e.aviso_id!==avisoVisto){
+        if(e.aviso&&(avisoVisto>=0||e.modo==='recuperacao')){
+          document.getElementById('avisoTexto').textContent=e.aviso;
+          aviso.classList.toggle('bom',e.modo==='normal'); aviso.classList.add('ativo');
+          clearTimeout(aviso.t); aviso.t=setTimeout(()=>aviso.classList.remove('ativo'),15000);
+        }
+        avisoVisto=e.aviso_id;
+      }
+    }
+  }catch(_){}
+}
+setInterval(vigiar,2000); vigiar();
 // ---- modos: normal (tela + controle), tv (só a tela) e controle (celular vira touchpad) ----
 const modo=new URLSearchParams(location.search).get('modo')||'';
 if(modo)document.body.classList.add(modo);
@@ -789,7 +994,7 @@ document.getElementById('pularLigando').onclick=window.tvPronta;
 if(modo==='controle'){
   const tp=document.getElementById('touchpad');
   let cx=320,cy=240,ult=null,mov=0,t0=0,dedos=0,yRolar=null,pend=null,segurando=false;
-  async function tamanho(){try{const e=await (await fetch('/estado',{cache:'no-store'})).json();
+  async function tamanho(){try{const e=await (await fetch(fonte+'/estado',{cache:'no-store'})).json();
     if(e.largura&&(W!==e.largura||H!==e.altura)){W=e.largura;H=e.altura;cx=W/2;cy=H/2;}}catch(_){}}
   tamanho();setInterval(tamanho,3000);
   const K=()=>1.8*W/Math.max(tp.clientWidth,1); // sensibilidade: atravessar o touchpad ~ 1,8 telas
@@ -889,7 +1094,61 @@ document.getElementById('onemo').onclick=()=>manda([{t:'atalho',k:['Control','6'
 """
 
 
-def servidor(tela, porta):
+class Vigia:
+    """Vigia a versão NORMAL (o /opt/gsd dentro do Gentoo). Se ela parar de responder, troca na
+    hora para a de RECUPERAÇÃO (print do QEMU) e explica o que aconteceu; quando volta, volta."""
+
+    FALHAS_PARA_TROCAR = 3
+
+    def __init__(self, opt_porta):
+        self.opt_porta = opt_porta
+        self.ok = False
+        self.ja_respondeu = False
+        self.placa = None
+        self.falhas = 0
+        self.modo = "iniciando"     # iniciando | normal | recuperacao
+        self.aviso, self.aviso_id = "", 0
+
+    def checar(self):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.opt_porta}/estado", timeout=1.5) as r:
+                e = json.load(r)
+            ok = bool(e.get("vivo")) and e.get("largura", 0) > 0
+            self.placa = e.get("placa", self.placa)
+        except (OSError, ValueError):
+            ok = False
+        self.registrar(ok)
+
+    def registrar(self, ok):
+        if ok:
+            self.falhas = 0
+            if self.modo == "recuperacao":
+                self.avisar("O /opt voltou a responder: de volta para a versão normal. "
+                            "Os apps pausados foram retomados.")
+            self.ok, self.ja_respondeu, self.modo = True, True, "normal"
+            return
+        self.falhas += 1
+        if self.modo == "normal" and self.falhas >= self.FALHAS_PARA_TROCAR:
+            self.ok, self.modo = False, "recuperacao"
+            parte = " nem a placa de vídeo falsa" if self.placa == "falsa" else ""
+            self.avisar(f"O /opt não está mais respondendo{parte}, então foi mudado para a versão de "
+                        "recuperação. Os apps continuam; os que estavam pesando no processador foram pausados.")
+
+    def avisar(self, texto):
+        self.aviso, self.aviso_id = texto, self.aviso_id + 1
+
+    def rodar(self):
+        while True:
+            self.checar()
+            time.sleep(1)
+
+    def estado(self):
+        # a página usa o /opt (fonte "g") só na versão normal
+        return {"modo": self.modo, "fonte": "g" if self.modo == "normal" else "",
+                "placa": self.placa, "aviso": self.aviso, "aviso_id": self.aviso_id}
+
+
+def servidor(tela, porta, host="127.0.0.1", vigia=None):
     class Pedido(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -945,9 +1204,59 @@ def servidor(tela, porta):
                     tela.clientes.discard(c)
                     tela.cond.notify_all()
 
+        def repassar(self):
+            """/g/... vai para o /opt dentro do Gentoo (também WebSocket), pela rede da máquina."""
+            try:
+                alvo = socket.create_connection(("127.0.0.1", vigia.opt_porta), timeout=5)
+            except OSError:
+                self.responder(502, "text/plain", b"o /opt nao responde")
+                return
+            alvo.settimeout(None)
+            upgrade = "websocket" in self.headers.get("Upgrade", "").lower()
+            cab = [f"{self.command} {self.path[2:] or '/'} HTTP/1.1"]
+            cab += [f"{k}: {v}" for k, v in self.headers.items() if k.lower() not in ("host", "connection")]
+            cab += [f"Host: 127.0.0.1:{PORTA_OPT}", "Connection: " + ("Upgrade" if upgrade else "close"), "", ""]
+            alvo.sendall("\r\n".join(cab).encode("latin-1"))
+            n = int(self.headers.get("Content-Length", 0) or 0)
+            if n:
+                alvo.sendall(self.rfile.read(n))
+            self.close_connection = True
+
+            def de_volta():
+                try:
+                    while True:
+                        d = alvo.recv(65536)
+                        if not d:
+                            break
+                        self.wfile.write(d)
+                        self.wfile.flush()
+                except OSError:
+                    pass
+                finally:
+                    try:
+                        self.connection.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+            volta = threading.Thread(target=de_volta, daemon=True)
+            volta.start()
+            if upgrade:
+                try:
+                    while True:
+                        d = self.rfile.read1(65536)
+                        if not d:
+                            break
+                        alvo.sendall(d)
+                except OSError:
+                    pass
+            volta.join()
+            alvo.close()
+
         def do_GET(self):
             caminho, _, consulta = self.path.partition("?")
-            if caminho == "/ws":
+            if vigia and caminho.startswith("/g/"):
+                self.repassar()
+            elif caminho == "/ws":
                 self.websocket()
             elif caminho == "/":
                 self.responder(200, "text/html; charset=utf-8", PAGINA.encode())
@@ -959,13 +1268,17 @@ def servidor(tela, porta):
                 q, dados = tela.esperar_quadro(depois)
                 self.responder(200, "image/png", dados, {"X-Quadro": str(q)})
             elif caminho == "/estado":
-                corpo = json.dumps({"quadro": tela.quadro, "largura": tela.largura,
-                                    "altura": tela.altura, "vivo": tela.vivo}).encode()
-                self.responder(200, "application/json", corpo)
+                e = tela.estado()
+                if vigia:
+                    e.update(vigia.estado())
+                self.responder(200, "application/json", json.dumps(e).encode())
             else:
                 self.responder(404, "text/plain", b"nao encontrado")
 
         def do_POST(self):
+            if vigia and self.path.startswith("/g/"):
+                self.repassar()
+                return
             if self.path != "/entrada":
                 self.responder(404, "text/plain", b"nao encontrado")
                 return
@@ -977,7 +1290,7 @@ def servidor(tela, porta):
             except (ValueError, KeyError, TypeError, OSError) as erro:
                 self.responder(400, "text/plain", str(erro).encode())
 
-    s = http.server.ThreadingHTTPServer(("127.0.0.1", porta), Pedido)  # só no próprio aparelho
+    s = http.server.ThreadingHTTPServer((host, porta), Pedido)  # 127.0.0.1: só no próprio aparelho
     s.daemon_threads = True
     return s
 
@@ -1011,7 +1324,12 @@ def main(argv=None):
     ap.add_argument("--gravar", metavar="PASTA", help="salva cada frame como PNG nesta pasta")
     ap.add_argument("--sem-iso", action="store_true", help="liga só pelo disco (Gentoo já instalado)")
     ap.add_argument("--nao-abrir", action="store_true", help="não abre o navegador sozinho")
+    ap.add_argument("--convidado", action="store_true",
+                    help="modo /opt/gsd: roda DENTRO do Gentoo, tira print do X (placa real ou falsa)")
+    ap.add_argument("--display", default=":0", help="(--convidado) tela do X")
     a = ap.parse_args(argv)
+    if a.convidado:
+        return modo_convidado(a)
 
     arch = arquitetura()
     qemu = "qemu-system-aarch64" if arch == "arm64" else "qemu-system-x86_64"
@@ -1036,17 +1354,16 @@ def main(argv=None):
         subprocess.run(["qemu-img", "create", "-f", "qcow2", a.disco, f"{a.tamanho_disco}G"],
                        check=True, stdout=subprocess.DEVNULL)
 
-    display = display_livre()
+    qmp_porta, opt_porta = porta_livre(), porta_livre()
     kvm = tem_kvm()
-    cmd = comando_qemu(arch, iso, a.disco, a.mem, a.cpus, display,
-                       firmware=achar_firmware_arm64() if arch == "arm64" else None,
-                       kvm=kvm)  # sem -k: com -k o QEMU ignora a tecla física e usa só o símbolo
+    cmd = comando_qemu(arch, iso, a.disco, a.mem, a.cpus, qmp_porta, opt_porta,
+                       firmware=achar_firmware_arm64() if arch == "arm64" else None, kvm=kvm)
     log = open(os.path.join(os.path.dirname(os.path.abspath(a.disco)), "qemu.log"), "w")
     print(f"ligando {qemu}: {a.mem} MB, {a.cpus} núcleo(s), {'KVM' if kvm else 'emulado (TCG)'}"
           f"{', ISO ' + iso if iso else ''}")
     maquina = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
 
-    tela = Tela("127.0.0.1", 5900 + display, gravar=a.gravar, layout=a.teclado)
+    tela = TelaQmp("127.0.0.1", qmp_porta, gravar=a.gravar, layout=a.teclado)
     try:
         tela.conectar()
     except (OSError, ConnectionError) as e:
@@ -1055,8 +1372,10 @@ def main(argv=None):
         fim = open(log.name).read()[-800:]
         raise SystemExit(f"o QEMU não abriu a tela ({e}).\n{fim}")
     threading.Thread(target=tela.rodar, daemon=True).start()
+    vigia = Vigia(opt_porta)
+    threading.Thread(target=vigia.rodar, daemon=True).start()
 
-    web = servidor(tela, a.porta)
+    web = servidor(tela, a.porta, vigia=vigia)
     threading.Thread(target=web.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{a.porta}/"
     print(f"tela em {url}  (Ctrl+C desliga a máquina)")
@@ -1074,6 +1393,23 @@ def main(argv=None):
     log.close()
     print(f"máquina desligada (código {codigo}), {tela.quadro} frames.")
     return codigo
+
+
+def modo_convidado(a):
+    """/opt/gsd dentro do Gentoo: serve a tela do X na porta 8090 (o QEMU repassa para fora)."""
+    try:
+        placa = open("/run/gsd/placa").read().strip() or "real"
+    except OSError:
+        placa = "real"
+    tela = TelaX(a.display, gravar=a.gravar, placa=placa)
+    threading.Thread(target=tela.rodar, daemon=True).start()
+    web = servidor(tela, a.porta, host="0.0.0.0")  # 0.0.0.0: a rede da máquina virtual (só o QEMU chega)
+    print(f"/opt/gsd: tela {a.display} (placa {placa}) na porta {a.porta}", flush=True)
+    try:
+        web.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
 
 
 if __name__ == "__main__":
