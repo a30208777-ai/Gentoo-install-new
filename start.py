@@ -679,12 +679,22 @@ PAGINA = r"""<!doctype html>
  canvas{max-width:100%;max-height:100%;image-rendering:auto;background:#000}
  #info{position:fixed;top:4px;right:6px;font-size:11px;opacity:.6;z-index:2}
  #entrada{position:fixed;left:-1000px;top:0;width:10px;height:10px;opacity:0}
+ #setas{position:fixed;right:10px;bottom:60px;display:grid;grid-template-columns:repeat(3,52px);
+   grid-template-rows:repeat(3,52px);gap:4px;z-index:3;opacity:.55;touch-action:none}
+ #setas.oculto{display:none}
+ #setas button{border:0;border-radius:10px;background:#3a3a3a;color:#fff;font-size:24px;user-select:none}
+ #setas button:active{background:#54487a}
 </style></head><body>
 <div id="tela"><canvas id="c" width="640" height="480"></canvas></div>
 <div id="info">ligando...</div>
 <textarea id="entrada" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+<div id="setas">
+ <span></span><button data-s="ArrowUp">▲</button><span></span>
+ <button data-s="ArrowLeft">◀</button><span></span><button data-s="ArrowRight">▶</button>
+ <span></span><button data-s="ArrowDown">▼</button><span></span>
+</div>
 <div id="barra">
- <button id="kb">⌨</button><button data-m="Control">Ctrl</button><button data-m="Alt">Alt</button>
+ <button id="kb">⌨</button><button id="mostrarSetas" class="on" title="setas na tela">✥</button><button data-m="Control">Ctrl</button><button data-m="Alt">Alt</button>
  <button data-m="Shift">Shift</button><button data-m="Super">❖</button>
  <button data-k="Escape">Esc</button><button data-k="Tab">Tab</button>
  <button data-k="ArrowLeft">←</button><button data-k="ArrowUp">↑</button>
@@ -797,6 +807,17 @@ document.addEventListener('keyup',e=>{if(document.activeElement===ent)return;e.p
 document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const k=b.dataset.m;mods[k]=!mods[k];b.classList.toggle('on',mods[k]);ent.focus();});
 document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{manda(comMods([{t:'tecla',k:b.dataset.k}]));});
 document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>manda([{t:'atalho',k:JSON.parse(b.dataset.a)}]));
+// direcional na tela: toque = uma vez; segurando, repete como num teclado
+document.querySelectorAll('[data-s]').forEach(b=>{
+  let espera=null, repete=null;
+  const parar=()=>{clearTimeout(espera);clearInterval(repete);espera=repete=null;};
+  b.addEventListener('pointerdown',e=>{e.preventDefault();parar();
+    manda(comMods([{t:'tecla',k:b.dataset.s}]));
+    espera=setTimeout(()=>{repete=setInterval(()=>manda([{t:'tecla',k:b.dataset.s}]),120);},400);});
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,parar));
+});
+document.getElementById('mostrarSetas').onclick=e=>{
+  const s=document.getElementById('setas');s.classList.toggle('oculto');e.target.classList.toggle('on',!s.classList.contains('oculto'));};
 // Ctrl+8 e depois # (easter egg) · ONEMO = Ctrl+6+7+8+0+Alt, tudo junto
 document.getElementById('ctrl8').onclick=()=>manda([{t:'atalho',k:['Control','8'],segurar:0.15},{t:'tecla',k:'#'}]);
 document.getElementById('onemo').onclick=()=>manda([{t:'atalho',k:['Control','6','7','8','0','Alt'],segurar:0.8}]);

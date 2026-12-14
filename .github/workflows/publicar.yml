@@ -3,7 +3,7 @@ name: Publicar ISOs e APK
 on:
   push:
     branches: [main, "ccr-*"]
-    paths: ["android/**", "nuvem/**", ".github/workflows/publicar.yml"]
+    paths: ["android/**", "nuvem/**", "start.py", ".github/workflows/publicar.yml"]
   workflow_dispatch:
 
 permissions:
