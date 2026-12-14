@@ -196,6 +196,19 @@ class TesteFormatos(unittest.TestCase):
         w, h, rgbx = start.ler_xwd(d)
         self.assertEqual((w, h, bytes(rgbx)), (2, 2, bytes([1, 2, 3, 0]) * 4))
 
+    def test_xwd_24_bits_guardado_em_4_bytes(self):  # a virtio-gpu: diz 24 bits, guarda 4 bytes
+        d = bytearray(self.xwd(0, bytes([3, 2, 1, 0] * 4), h=2))
+        struct.pack_into(">I", d, 44, 24)
+        w, h, rgbx = start.ler_xwd(bytes(d))
+        self.assertEqual((w, h, bytes(rgbx)), (2, 2, bytes([1, 2, 3, 0]) * 4))
+
+    def test_xwd_24_bits_de_3_bytes(self):
+        d = bytearray(self.xwd(0, bytes([3, 2, 1] * 4), h=2))
+        struct.pack_into(">I", d, 44, 24)
+        struct.pack_into(">I", d, 48, 6)
+        w, h, rgbx = start.ler_xwd(bytes(d))
+        self.assertEqual((w, h, bytes(rgbx)), (2, 2, bytes([1, 2, 3, 0]) * 4))
+
 
 class TesteVigia(unittest.TestCase):
     def test_troca_na_hora_e_explica(self):

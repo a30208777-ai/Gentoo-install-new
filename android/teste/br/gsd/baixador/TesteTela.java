@@ -70,6 +70,16 @@ public class TesteTela {
         ok(PonteTela.planejar(muitos, 1280, 800, 0, 0).size() == 1 && um[2] == 394, "muitos pedaços viram um");
         ok(PonteTela.planejar(new ArrayList<>(Arrays.<int[]>asList(new int[]{0, 0, 1280, 700})), 1280, 800, 0, 0).get(0)[3] == 800,
                 "quase tudo vira a tela inteira");
+        byte[] inat = new byte[8 * 4 * 3];
+        inat[(2 * 8 + 3) * 3] = inat[(2 * 8 + 3) * 3 + 1] = inat[(2 * 8 + 3) * 3 + 2] = (byte) 0xAA;
+        inat[(2 * 8 + 5) * 3] = inat[(2 * 8 + 5) * 3 + 1] = inat[(2 * 8 + 5) * 3 + 2] = (byte) 0xAA;
+        byte[] ativa = inat.clone();
+        ativa[(2 * 8 + 6) * 3] = 1; // outra cor: é uma tela de verdade
+        ok(Tela.inativa(8, 4, inat) && !Tela.inativa(8, 4, ativa) && !Tela.inativa(8, 4, new byte[8 * 4 * 3]),
+                "reconhece a tela \"Display output is not active\" da placa desligada");
+        byte[] longe = new byte[8 * 64 * 3];
+        longe[0] = 50;
+        ok(!Tela.inativa(8, 64, longe), "texto fora do meio = tela de verdade");
         byte[][] pp0 = Tela.ppm("P6\n# x\n2 1\n255\n\u0001\u0002\u0003\u0004\u0005\u0006".getBytes(StandardCharsets.ISO_8859_1));
         ok(pp0[0][1] == 2 && pp0[0][3] == 1 && pp0[1][3] == 4 && pp0[1].length == 6, "lê o PPM do print (com comentário)");
         List<int[]> faixa = Tela.juntarLinhas(new ArrayList<>(Arrays.asList(new int[]{0, 0, 32, 32}, new int[]{32, 0, 32, 32},
@@ -85,6 +95,9 @@ public class TesteTela {
         Process falso = (Process) r1[1];
         ok(tela.quadro >= 1 && tela.largura == 4 && tela.altura == 2 && (tela.fb[0] & 0xFF) == 255 && tela.fb[1] == 0,
                 "recebe o print do QEMU pelo FIFO (sem VNC)");
+        ok(tela.temPlaca, "com a virtio-gpu desligada, mostra a ramfb e continua olhando a virtio-gpu");
+        ok(tela.print("outra") == null && !tela.temPlaca && tela.print()[1][0] == (byte) 255,
+                "placa que não existe: não trava o FIFO e fica só na ramfb");
         PonteTela ponte = new PonteTela(tela, "<html>pagina</html>".getBytes(StandardCharsets.UTF_8), 0);
         ponte.iniciar();
         int pp = ponte.portaReal();
@@ -189,6 +202,7 @@ public class TesteTela {
         File cano = new File(pasta, nome);
         boolean fifo = new ProcessBuilder("mkfifo", cano.getPath()).start().waitFor() == 0;
         Tela t = new Tela("br", cano, fifo);
+        t.temPlaca = true; // a virtio-gpu do falso está "desligada": o print tem que vir da ramfb
         t.conectar("127.0.0.1", porta, 10_000);
         Thread th = new Thread(t::rodar);
         th.setDaemon(true);

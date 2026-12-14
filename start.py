@@ -33,6 +33,8 @@ import time
 import urllib.request
 import webbrowser
 import zlib
+import ctypes
+import ctypes.util
 
 INDICE = "https://github.com/a30208777-ai/Gentoo-install-new/releases/latest/download/gsd-isos.json"
 MB = 1024 * 1024
@@ -107,7 +109,7 @@ def comando_qemu(arch, iso, disco, mem, cpus, qmp_porta, opt_porta, firmware=Non
     rede da máquina) ou do print do QEMU pelo QMP (versão de recuperação)."""
     if arch == "arm64":
         # ramfb: tela desde o firmware (logo, GRUB, boot) — a virtio-gpu só acendia com o driver do Linux
-        c = ["qemu-system-aarch64", "-M", "virt", "-cpu", "host" if kvm else "max",
+        c = ["qemu-system-aarch64", "-M", "virt", "-cpu", "host" if kvm else "max,pauth=off",
              "-accel", "kvm" if kvm else "tcg,thread=multi,tb-size=256", "-bios", firmware,
              "-device", "ramfb", "-device", "qemu-xhci", "-device", "usb-kbd"]
     else:
@@ -590,6 +592,78 @@ NOMES_X = {"Enter": "Return", "Backspace": "BackSpace", "ArrowLeft": "Left", "Ar
            **{f"F{n}": f"F{n}" for n in range(1, 13)}}
 
 
+class PrintDireto:
+    """Print da tela do X direto da memória (XGetImage pela libX11, com ctypes): bem mais rápido
+    que abrir o xwd a cada quadro — dentro da emulação, abrir um programa custa caro."""
+
+    class XImage(ctypes.Structure):
+        _fields_ = [("width", ctypes.c_int), ("height", ctypes.c_int), ("xoffset", ctypes.c_int),
+                    ("format", ctypes.c_int), ("data", ctypes.c_void_p), ("byte_order", ctypes.c_int),
+                    ("bitmap_unit", ctypes.c_int), ("bitmap_bit_order", ctypes.c_int),
+                    ("bitmap_pad", ctypes.c_int), ("depth", ctypes.c_int),
+                    ("bytes_per_line", ctypes.c_int), ("bits_per_pixel", ctypes.c_int),
+                    ("red_mask", ctypes.c_ulong), ("green_mask", ctypes.c_ulong),
+                    ("blue_mask", ctypes.c_ulong)]
+
+    def __init__(self, display, ambiente):
+        nome = ctypes.util.find_library("X11") or "libX11.so.6"
+        x = self.x = ctypes.CDLL(nome)
+        x.XOpenDisplay.restype = ctypes.c_void_p
+        x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x.XDefaultRootWindow.restype = ctypes.c_ulong
+        x.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        x.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+        x.XGetImage.restype = ctypes.POINTER(self.XImage)
+        x.XGetImage.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
+                                ctypes.c_uint, ctypes.c_uint, ctypes.c_ulong, ctypes.c_int]
+        x.XDestroyImage.argtypes = [ctypes.POINTER(self.XImage)]
+        x.XDisplayWidth.argtypes = x.XDisplayHeight.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        # um erro do X não pode fechar o /opt: só marca a conexão como perdida e abre outra
+        tipo_erro = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+        self._erro = tipo_erro(lambda d, e: 0)
+        x.XSetErrorHandler(self._erro)
+        self._io = tipo_erro(lambda d, e: self._perdeu())
+        # o padrão da libX11 fecha o programa quando o X cai: troca pelos dois avisos acima
+        self._io_aviso = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p)(lambda d: self._perdeu())
+        x.XSetIOErrorHandler(self._io_aviso)
+        if hasattr(x, "XSetIOErrorExitHandler"):
+            x.XSetIOErrorExitHandler.argtypes = [ctypes.c_void_p, tipo_erro, ctypes.c_void_p]
+        self.nome, self.ambiente, self.d = display.encode(), ambiente, None
+
+    def _perdeu(self):
+        self.d = None  # o X caiu (ou reiniciou): a próxima tentativa abre de novo
+        return 0
+
+    def abrir(self):
+        if self.ambiente.get("XAUTHORITY"):
+            os.environ["XAUTHORITY"] = self.ambiente["XAUTHORITY"]
+        d = self.x.XOpenDisplay(self.nome)
+        if not d:
+            raise ConnectionError("o X ainda não ligou")
+        if hasattr(self.x, "XSetIOErrorExitHandler"):
+            self.x.XSetIOErrorExitHandler(d, self._io, None)
+        self.d, self.raiz = d, self.x.XDefaultRootWindow(d)
+
+    def tirar(self):
+        if not self.d:
+            self.abrir()
+        w, h = self.x.XDisplayWidth(self.d, 0), self.x.XDisplayHeight(self.d, 0)
+        img = self.x.XGetImage(self.d, self.raiz, 0, 0, w, h, 0xFFFFFFFF, 2)  # ZPixmap
+        if not img or not self.d:
+            self.d = None
+            raise ConnectionError("print do X falhou")
+        try:
+            i = img.contents
+            if i.bits_per_pixel not in (24, 32):
+                raise ValueError(f"X com {i.bits_per_pixel} bits por pixel")
+            bruto = ctypes.string_at(i.data, i.bytes_per_line * i.height)
+            rgbx = separar_canais(bruto, i.width, i.height, i.bytes_per_line, i.byte_order,
+                                  (i.red_mask, i.green_mask, i.blue_mask), i.bits_per_pixel)
+            return i.width, i.height, rgbx
+        finally:
+            self.x.XDestroyImage(img)
+
+
 class TelaX(TelaBase):
     """Versão NORMAL (dentro do Gentoo, em /opt/gsd): tira o print da tela do X — da placa de
     vídeo de verdade ou da placa falsa (driver dummy) — com xwd, e manda toque/teclado com xdotool.
@@ -599,6 +673,7 @@ class TelaX(TelaBase):
         super().__init__(gravar, "br")
         self.display, self.placa = display, placa
         self.botoes = 0
+        self.direto = None  # PrintDireto (rápido) ou False (xwd)
 
     def ambiente(self):
         env = dict(os.environ, DISPLAY=self.display, LC_ALL="C.UTF-8")  # xdotool lê o texto em UTF-8
@@ -608,6 +683,13 @@ class TelaX(TelaBase):
         return env
 
     def tirar_print(self):
+        if self.direto is None:
+            try:
+                self.direto = PrintDireto(self.display, self.ambiente())
+            except OSError:
+                self.direto = False  # sem libX11 pelo ctypes: usa o xwd
+        if self.direto:
+            return self.direto.tirar()
         r = subprocess.run(["xwd", "-root", "-silent"], capture_output=True, env=self.ambiente(), timeout=10)
         if r.returncode != 0:
             raise ConnectionError(r.stderr.decode(errors="replace").strip() or "xwd falhou")
@@ -682,6 +764,19 @@ def xauthority(display):
     return None
 
 
+def separar_canais(img, w, h, por_linha, ordem, mascaras, bpp=32):
+    """Pixels do X (24 ou 32 bits por pixel, com as máscaras de cor) -> R,G,B,X. O tamanho real do
+    pixel vem da linha: a placa de verdade (virtio-gpu) pode dizer 24 bits e guardar 4 bytes."""
+    tam = 4 if bpp == 32 or por_linha >= w * 4 else 3
+    if por_linha != w * tam:
+        img = b"".join(img[y * por_linha:y * por_linha + w * tam] for y in range(h))
+    rgbx = bytearray(w * h * 4)
+    for canal, m in enumerate(mascaras):
+        n = (m.bit_length() - 1) // 8
+        rgbx[canal::4] = img[(n if ordem == 0 else tam - 1 - n)::tam][:w * h]
+    return rgbx
+
+
 def ler_xwd(d):
     """Print do xwd (formato XWD, ZPixmap 24/32 bits) -> (largura, altura, R,G,B,X)."""
     campos = struct.unpack(">25I", d[:100])
@@ -689,22 +784,13 @@ def ler_xwd(d):
     w, h, ordem, bpp, por_linha = campos[4], campos[5], campos[7], campos[11], campos[12]
     masc = campos[14:17]
     ncores = campos[19]
-    if formato != 2 or bpp != 32:
+    if formato != 2 or bpp not in (24, 32):
         raise ValueError(f"xwd sem suporte (formato {formato}, {bpp} bits, profundidade {prof})")
     ini = tam_cab + ncores * 12
     img = d[ini:ini + por_linha * h]
     if len(img) < por_linha * h:
         raise ValueError("xwd cortado")
-    if por_linha != w * 4:
-        img = b"".join(img[y * por_linha:y * por_linha + w * 4] for y in range(h))
-
-    def byte_de(m):  # em que byte do pixel está esse canal
-        n = (m.bit_length() - 1) // 8
-        return n if ordem == 0 else 3 - n
-
-    rgbx = bytearray(w * h * 4)
-    for canal, m in enumerate(masc):
-        rgbx[canal::4] = img[byte_de(m)::4]
+    rgbx = separar_canais(img, w, h, por_linha, ordem, masc, bpp)
     return w, h, rgbx
 
 

@@ -48,7 +48,14 @@ Instale o **`gsd-baixador.apk`** da [última release](../../releases/latest). O 
 - baixa as partes pelo gerenciador de downloads do Android (continua com o app fechado),
   junta e confere o SHA-256;
 - se faltar espaço, mostra a tela **SEM ESPAÇO**;
-- no fim, salva a ISO onde você quiser (Downloads, pendrive OTG...).
+- no fim, salva a ISO onde você quiser (Downloads, pendrive OTG...);
+- liga o Gentoo dentro do próprio app (QEMU) com uma **placa de vídeo de verdade** para o Linux
+  (virtio-gpu, junto da ramfb que mostra o firmware e o GRUB): a área de trabalho liga sozinha e a
+  tela vem direto da placa, sem gastar o processador do Gentoo;
+- se a área de trabalho não ligar 2 minutos depois do login, o app entra pela **porta serial** e
+  digita os comandos que ligam (placa falsa se precisar + lightdm);
+- **salva a inicialização inteira** (memória e processador emulado, como uma hibernação) depois
+  que o Gentoo termina de ligar: da próxima vez ele continua dali em segundos.
 
 As ISOs passam de 2 GB (limite de arquivo da Release do GitHub), por isso ficam em partes
 de 1,9 GB com um índice `gsd-isos.json`. Código em `android/` (Java puro, sem Gradle):

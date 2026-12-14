@@ -13,6 +13,9 @@ public final class Maquina {
     public static final int PORTA_QMP = 4444;
     /** Porta do celular que o QEMU repassa para a 8090 do Gentoo (o /opt/gsd, a versão normal). */
     public static final int PORTA_OPT = 8091;
+    public static final int PORTA_SERIE = 4445;
+    /** id da virtio-gpu no QEMU (o screendump pede a tela dela por esse nome) */
+    public static final String PLACA = "gpu";
 
     private Maquina() {
     }
@@ -44,8 +47,10 @@ public final class Maquina {
         c.add(firmware.getParent());
         c.add("-M");
         c.add("virt");
+        // sem a proteção de ponteiros (PAC) emulada: ela é lenta no TCG e, depois de continuar
+        // de uma inicialização salva, derrubava o kernel ("FPAC: Fatal exception")
         c.add("-cpu");
-        c.add("max");
+        c.add("max,pauth=off");
         c.add("-accel");
         c.add("tcg,thread=multi,tb-size=256");
         c.add("-smp");
@@ -59,6 +64,10 @@ public final class Maquina {
         // era a virtio-gpu, que só liga quando o driver do Linux carrega)
         c.add("-device");
         c.add("ramfb");
+        // a placa de vídeo "de verdade" para o Linux (virtio-gpu): com ela o Gentoo tem /dev/dri e a
+        // área de trabalho liga sem a placa falsa. O app mostra a que estiver ativa (Tela.print)
+        c.add("-device");
+        c.add("virtio-gpu-pci,id=" + PLACA);
         c.add("-device");
         c.add("qemu-xhci");
         c.add("-device");
@@ -89,8 +98,12 @@ public final class Maquina {
         c.add("-qmp");
         c.add("tcp:127.0.0.1:" + PORTA_QMP + ",server=on,wait=off");
         if (serial != null) { // o log de boot: dá para ver se está andando enquanto a tela não liga
+            // a serial também recebe comandos (Serie): socket local + o log no arquivo
+            c.add("-chardev");
+            c.add("socket,id=serie,host=127.0.0.1,port=" + PORTA_SERIE + ",server=on,wait=off,logfile="
+                    + serial.getPath());
             c.add("-serial");
-            c.add("file:" + serial.getPath());
+            c.add("chardev:serie");
         }
         c.add("-monitor");
         c.add("none");

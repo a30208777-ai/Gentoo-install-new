@@ -83,7 +83,15 @@ final class Vigia {
 
     /** Campos que entram no /estado da página (sem as chaves de fora). */
     synchronized String estadoJson() {
-        return "\"modo\":" + JSONObject.quote(modo) + ",\"fonte\":" + JSONObject.quote("normal".equals(modo) ? "g" : "")
+        return estadoJson(false);
+    }
+
+    /** @param placaAtiva a virtio-gpu já mostra o Linux: o print do QEMU vem dela (mais rápido e
+     *                    sem gastar o processador do Gentoo), então a página fica no print do QEMU */
+    synchronized String estadoJson(boolean placaAtiva) {
+        return "\"modo\":" + JSONObject.quote(modo)
+                + ",\"fonte\":" + JSONObject.quote("normal".equals(modo) && !placaAtiva ? "g" : "")
+                + ",\"tela\":" + JSONObject.quote(placaAtiva ? "placa" : "normal".equals(modo) ? "opt" : "print")
                 + ",\"placa\":" + (placa == null ? "null" : JSONObject.quote(placa))
                 + ",\"aviso\":" + JSONObject.quote(aviso) + ",\"aviso_id\":" + avisoId;
     }

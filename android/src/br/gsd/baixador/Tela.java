@@ -3,6 +3,7 @@ package br.gsd.baixador;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -136,8 +137,50 @@ final class Tela {
 
     // ---------- prints ----------
 
-    /** Tira um print da tela (PPM: "P6 largura altura 255" + RGB). */
+    /** A virtio-gpu (Maquina.PLACA) existe nesta máquina: o print vem dela quando estiver ativa. */
+    volatile boolean temPlaca;
+    /** O último print veio da virtio-gpu (o Linux já está usando a placa de verdade). */
+    volatile boolean placaAtiva;
+
+    /** Print da tela que está ligada: a virtio-gpu quando o Linux já a usa, senão a ramfb
+     *  (firmware, GRUB e o começo do boot). */
     byte[][] print() throws IOException {
+        if (temPlaca) {
+            byte[][] p = print(Maquina.PLACA);
+            if (p != null) {
+                int w = (p[0][0] & 0xFF) << 8 | p[0][1] & 0xFF, h = (p[0][2] & 0xFF) << 8 | p[0][3] & 0xFF;
+                if (!inativa(w, h, p[1])) {
+                    placaAtiva = true;
+                    return p;
+                }
+            }
+        }
+        placaAtiva = false;
+        return print(null);
+    }
+
+    /** A tela que o QEMU mostra quando a placa ainda não está ligada: fundo preto e só a frase
+     *  "Display output is not active." no meio, numa cor só. */
+    static boolean inativa(int w, int h, byte[] rgb) {
+        int cor = -1, achou = 0, meio = h / 2;
+        for (int y = 0; y < h; y++) {
+            int linha = y * w * 3;
+            for (int x = 0; x < w; x++) {
+                int i = linha + x * 3;
+                int c = (rgb[i] & 0xFF) << 16 | (rgb[i + 1] & 0xFF) << 8 | rgb[i + 2] & 0xFF;
+                if (c == 0) continue;
+                if (Math.abs(y - meio) > 24) return false;
+                if (cor == -1) cor = c;
+                else if (c != cor) return false;
+                achou++;
+            }
+        }
+        return achou > 0;
+    }
+
+    /** Tira um print da tela (PPM: "P6 largura altura 255" + RGB) de uma placa (null = a primeira).
+     *  Devolve null se o QEMU não tem essa placa. */
+    byte[][] print(String placa) throws IOException {
         final byte[][] lido = new byte[1][];
         final IOException[] erro = new IOException[1];
         Thread leitor = null;
@@ -152,7 +195,20 @@ final class Tela {
             leitor.setDaemon(true);
             leitor.start();
         }
-        comando("{\"execute\":\"screendump\",\"arguments\":{\"filename\":" + JSONObject.quote(destino.getPath()) + "}}");
+        try {
+            comando("{\"execute\":\"screendump\",\"arguments\":{\"filename\":" + JSONObject.quote(destino.getPath())
+                    + (placa == null ? "" : ",\"device\":" + JSONObject.quote(placa)) + "}}");
+        } catch (IOException e) {
+            if (fifo && leitor != null) { // o QEMU não escreveu: solta o leitor do cano
+                try (OutputStream o = new FileOutputStream(destino)) {
+                    o.flush();
+                } catch (IOException ignorado) {
+                }
+            }
+            if (placa == null || sock == null || sock.isClosed()) throw e;
+            temPlaca = false; // essa placa não existe neste QEMU: fica só na primeira
+            return null;
+        }
         if (fifo) {
             try {
                 leitor.join(5000);

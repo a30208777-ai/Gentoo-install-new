@@ -155,7 +155,7 @@ final class PonteTela {
                         j = "{\"quadro\":" + tela.quadro + ",\"largura\":" + tela.largura + ",\"altura\":"
                                 + tela.altura + ",\"vivo\":" + tela.vivo;
                     }
-                    j += (vigia != null ? "," + vigia.estadoJson() : "") + "}";
+                    j += (vigia != null ? "," + vigia.estadoJson(tela.placaAtiva) : "") + "}";
                     responder(out, 200, "application/json", j.getBytes(StandardCharsets.UTF_8), null);
                 } else if ("POST".equals(metodo) && "/entrada".equals(caminho)) {
                     int n = Integer.parseInt(cab.getOrDefault("content-length", "0"));

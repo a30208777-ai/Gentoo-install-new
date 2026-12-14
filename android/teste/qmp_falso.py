@@ -18,7 +18,15 @@ f.flush()
 pausada = False
 for linha in f:
     cmd = json.loads(linha)
-    if cmd["execute"] == "screendump":
+    placa = cmd.get("arguments", {}).get("device")
+    if cmd["execute"] == "screendump" and placa not in (None, "gpu"):  # essa placa não existe
+        f.write(json.dumps({"error": {"class": "GenericError", "desc": "no device"}}).encode() + b"\n")
+        f.flush()
+        continue
+    if cmd["execute"] == "screendump" and placa == "gpu":  # virtio-gpu ainda desligada: só a frase no meio
+        with open(cmd["arguments"]["filename"], "wb") as s:
+            s.write(b"P6\n4 2\n255\n" + b"\0\0\0" * 5 + b"\x80\x80\x80" + b"\0\0\0" * 2)
+    elif cmd["execute"] == "screendump":
         with open(cmd["arguments"]["filename"], "wb") as s:
             s.write(b"P6\n4 2\n255\n" + cor * 8)
     elif cmd["execute"] == "input-send-event":

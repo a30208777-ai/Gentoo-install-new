@@ -134,7 +134,7 @@ public class VmService extends Service {
                 long inicio = System.currentTimeMillis();
                 processo = pb.start();
                 ligarTela();
-                if (!restaurar && Estado.podeSalvar(iso, disco)) guardarInicializacao(estado, iso, disco, mem, cpus);
+                if (!restaurar) acompanharBoot(estado, iso, disco, mem, cpus, Estado.podeSalvar(iso, disco));
                 int codigo = processo.waitFor();
                 pararTela();
                 if (restaurar && codigo != 0 && System.currentTimeMillis() - inicio < 120_000) {
@@ -174,13 +174,15 @@ public class VmService extends Service {
     }
 
     /**
-     * Quando o Gentoo termina de ligar (a versão normal da tela responde, ou o login apareceu há
-     * 3 minutos), grava o estado inteiro da máquina: da próxima vez ela continua dali em segundos.
+     * Acompanha o boot. Se o login apareceu e a área de trabalho não ligou em 2 minutos, o app
+     * digita pela serial os comandos que ligam (placa falsa se precisar + lightdm). Quando o Gentoo
+     * termina de ligar (a área de trabalho responde, ou o login apareceu há uns minutos), grava o
+     * estado inteiro da máquina: da próxima vez ela continua dali em segundos.
      */
-    private void guardarInicializacao(Estado estado, File iso, File disco, long mem, int cpus) {
+    private void acompanharBoot(Estado estado, File iso, File disco, long mem, int cpus, boolean salvar) {
         Process meu = processo;
         Thread t = new Thread(() -> {
-            long loginEm = 0;
+            long loginEm = 0, comandosEm = 0;
             while (processo == meu && rodando()) {
                 dormir(5000);
                 Tela tl = tela;
@@ -189,7 +191,24 @@ public class VmService extends Service {
                 if (loginEm == 0 && Ativos.fimDoLog(serial(this), 3000).contains("login:")) {
                     loginEm = System.currentTimeMillis();
                 }
-                if (!normal && (loginEm == 0 || System.currentTimeMillis() - loginEm < 180_000)) continue;
+                long agora = System.currentTimeMillis();
+                if (!normal && loginEm != 0 && comandosEm == 0 && agora - loginEm > 120_000) {
+                    comandosEm = agora;
+                    avisoEstado = "A área de trabalho não ligou sozinha: digitando os comandos que ligam...";
+                    try {
+                        Serie.digitar("127.0.0.1", Maquina.PORTA_SERIE, Serie.LIGAR_AREA_DE_TRABALHO, 6000);
+                        avisoEstado = "Comandos digitados: a área de trabalho deve aparecer em uns minutos.";
+                    } catch (IOException e) {
+                        avisoEstado = "Não consegui digitar os comandos da área de trabalho: " + e.getMessage();
+                    }
+                    continue;
+                }
+                if (!salvar) {
+                    if (normal || comandosEm != 0) return; // nada mais a fazer
+                    continue;
+                }
+                // espera a área de trabalho; sem ela, salva uns minutos depois do login/comandos
+                if (!normal && (loginEm == 0 || agora - Math.max(loginEm + 60_000, comandosEm) < 300_000)) continue;
                 if (normal) dormir(20_000); // a área de trabalho termina de abrir
                 if (processo != meu || !Estado.podeSalvar(iso, disco)) return;
                 long livre = new android.os.StatFs(pastaVm(this).getPath()).getAvailableBytes();
@@ -242,6 +261,7 @@ public class VmService extends Service {
             fifo = false; // sem FIFO: arquivo comum (funciona, só grava mais)
         }
         tela = new Tela("br", cano, fifo); // o Gentoo do GSD usa ABNT2
+        tela.temPlaca = true; // a virtio-gpu (Maquina.PLACA): o print vem dela quando o Linux a liga
         vigia = new Vigia(Maquina.PORTA_OPT);
         Thread v = new Thread(vigia::rodar, "vigia");
         v.setDaemon(true);
