@@ -20,6 +20,13 @@ else
 	echo "AVISO: x11-drivers/xf86-video-dummy não está instalado (a placa falsa não vai funcionar)" >&2
 fi
 
+# --- lightdm com a placa falsa ---
+# Sem placa de vídeo de verdade (sem /dev/dri nem /dev/fb0) o elogind diz que o seat0 não é
+# gráfico e o lightdm fica esperando para sempre, sem ligar o X. Com a placa falsa (dummy) o X
+# não precisa de placa nenhuma: não espere.
+mkdir -p /etc/lightdm/lightdm.conf.d
+printf '[LightDM]\nlogind-check-graphical=false\n' >/etc/lightdm/lightdm.conf.d/10-gsd-placa-falsa.conf
+
 # --- serviços ---
 chmod +x /opt/gsd/gsd-placa /opt/gsd/gsd-vigia /opt/gsd/tema-grub /etc/init.d/gsd-placa /etc/init.d/gsd-tela /etc/init.d/gsd-vigia
 for s in gsd-placa gsd-tela gsd-vigia; do rc-update add "$s" default || true; done
