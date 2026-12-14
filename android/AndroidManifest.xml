@@ -37,6 +37,12 @@
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize" />
         <activity
+            android:name=".TvActivity"
+            android:exported="false"
+            android:label="Gentoo na TV"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize" />
+        <activity
             android:name=".NavegadorActivity"
             android:exported="false"
             android:label="GitHub"

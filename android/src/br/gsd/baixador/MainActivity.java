@@ -58,7 +58,7 @@ public class MainActivity extends Activity {
     private boolean acompanhando;
     private TextView vmInfo, nuvemInfo;
     private ProgressBar barraNuvem;
-    private Button ligar, verTela, desligarVm, enviarNuvem, baixarNuvem, abrirChrome;
+    private Button ligar, verTela, desligarVm, enviarNuvem, baixarNuvem, abrirChrome, naTv;
     private volatile boolean ocupadoNuvem;
     private TextView csInfo;
     private Button conectarGh, ligarCs, desligarCs, maquinaCs, recriarCs;
@@ -130,6 +130,8 @@ public class MainActivity extends Activity {
             }
         });
         raiz.addView(abrirChrome);
+        naTv = botao("Conectar na TV (o celular vira o controle)", v -> startActivity(new Intent(this, TvActivity.class)));
+        raiz.addView(naTv);
         raiz.addView(desligarVm);
         raiz.addView(botao("Ver o log da máquina (boot)", v -> verLogVm()));
 
@@ -611,6 +613,7 @@ public class MainActivity extends Activity {
         ligar.setEnabled(celularArm64());
         verTela.setVisibility(rodando ? View.VISIBLE : View.GONE);
         abrirChrome.setVisibility(rodando ? View.VISIBLE : View.GONE);
+        naTv.setVisibility(rodando ? View.VISIBLE : View.GONE);
         desligarVm.setVisibility(rodando ? View.VISIBLE : View.GONE);
         enviarNuvem.setEnabled(!rodando && !ocupadoNuvem && disco.exists());
         baixarNuvem.setEnabled(!rodando && !ocupadoNuvem);

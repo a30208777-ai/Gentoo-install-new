@@ -684,9 +684,28 @@ PAGINA = r"""<!doctype html>
  #setas.oculto{display:none}
  #setas button{border:0;border-radius:10px;background:#3a3a3a;color:#fff;font-size:24px;user-select:none}
  #setas button:active{background:#54487a}
+ /* modo TV: só a tela, ocupando tudo */
+ body.tv #barra, body.tv #setas, body.tv #entrada{display:none}
+ body.tv #tela{bottom:0} body.tv #info{opacity:.25}
+ /* modo controle: o celular vira touchpad + teclado + atalhos; a tela vai na TV */
+ body.controle #tela{display:none}
+ #touchpad{display:none;position:absolute;left:0;top:0;right:0;bottom:48px;background:#1b1b1b;
+   color:#777;font-size:15px;text-align:center;padding-top:30vh;line-height:1.7;touch-action:none;user-select:none}
+ body.controle #touchpad{display:block}
+ #ligando{display:none;position:fixed;inset:0;z-index:9;background:#111;color:#eee;font-size:22px;
+   flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center}
+ body.controle #ligando.ativo{display:flex}
+ #ligando .roda{width:46px;height:46px;border:5px solid #444;border-top-color:#8a7bd6;border-radius:50%;animation:gira 1s linear infinite}
+ #ligando button{border:0;border-radius:8px;background:#333;color:#bbb;padding:10px 16px;font-size:14px}
+ @keyframes gira{to{transform:rotate(360deg)}}
+ #arrastar{display:none} body.controle #arrastar{display:inline-block}
 </style></head><body>
 <div id="tela"><canvas id="c" width="640" height="480"></canvas></div>
 <div id="info">ligando...</div>
+<div id="touchpad">Touchpad<br>arrastar o dedo: mexe o mouse · tocar: clique<br>
+ 2 dedos: tocar = botão direito · arrastar = rolar<br>⌨ teclado · ✥ setas</div>
+<div id="ligando" class="ativo"><div class="roda"></div><div>Ligando TV controle…</div>
+ <button id="pularLigando">Já está na TV</button></div>
 <textarea id="entrada" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
 <div id="setas">
  <span></span><button data-s="ArrowUp">▲</button><span></span>
@@ -694,7 +713,7 @@ PAGINA = r"""<!doctype html>
  <span></span><button data-s="ArrowDown">▼</button><span></span>
 </div>
 <div id="barra">
- <button id="kb">⌨</button><button id="mostrarSetas" class="on" title="setas na tela">✥</button><button data-m="Control">Ctrl</button><button data-m="Alt">Alt</button>
+ <button id="kb">⌨</button><button id="mostrarSetas" class="on" title="setas na tela">✥</button><button id="arrastar" title="segurar o botão do mouse">🖱 segurar</button><button data-m="Control">Ctrl</button><button data-m="Alt">Alt</button>
  <button data-m="Shift">Shift</button><button data-m="Super">❖</button>
  <button data-k="Escape">Esc</button><button data-k="Tab">Tab</button>
  <button data-k="ArrowLeft">←</button><button data-k="ArrowUp">↑</button>
@@ -737,7 +756,7 @@ function conectar(){
     const blob=new Blob([new Uint8Array(e.data,18)],{type:'image/png'});
     fila=fila.then(()=>createImageBitmap(blob)).then(img=>{      // desenha na ordem que chegou
       if(c.width!==FW||c.height!==FH){c.width=W=FW;c.height=H=FH;}
-      g.drawImage(img,x,y); if(ultimo)contar(q);
+      g.drawImage(img,x,y); if(ultimo){contar(q); if(modo==='tv')avisarTvPronta();}
     }).catch(()=>{});
   };
   ws.onclose=()=>{ws=null;falhasWs++;
@@ -757,7 +776,52 @@ async function frames(){
     }catch(e){info.textContent='reconectando...';await new Promise(s=>setTimeout(s,1000));}
   }
 }
-conectar();
+// ---- modos: normal (tela + controle), tv (só a tela) e controle (celular vira touchpad) ----
+const modo=new URLSearchParams(location.search).get('modo')||'';
+if(modo)document.body.classList.add(modo);
+let tvAvisada=false;
+function avisarTvPronta(){ // modo tv: depois do 1º quadro, o app avisa o celular
+  if(tvAvisada)return;tvAvisada=true;
+  if(window.Android&&Android.tvPronta)Android.tvPronta();
+}
+window.tvPronta=()=>document.getElementById('ligando').classList.remove('ativo'); // chamado pelo app
+document.getElementById('pularLigando').onclick=window.tvPronta;
+if(modo==='controle'){
+  const tp=document.getElementById('touchpad');
+  let cx=320,cy=240,ult=null,mov=0,t0=0,dedos=0,yRolar=null,pend=null,segurando=false;
+  async function tamanho(){try{const e=await (await fetch('/estado',{cache:'no-store'})).json();
+    if(e.largura&&(W!==e.largura||H!==e.altura)){W=e.largura;H=e.altura;cx=W/2;cy=H/2;}}catch(_){}}
+  tamanho();setInterval(tamanho,3000);
+  const K=()=>1.8*W/Math.max(tp.clientWidth,1); // sensibilidade: atravessar o touchpad ~ 1,8 telas
+  const B=()=>segurando?1:0;
+  function mover(dx,dy){
+    cx=Math.max(0,Math.min(W-1,cx+dx*K()));cy=Math.max(0,Math.min(H-1,cy+dy*K()));
+    if(!pend)pend=setTimeout(()=>{pend=null;manda([{t:'ponteiro',x:cx,y:cy,b:B()}]);},30);
+  }
+  const clique=b=>manda([{t:'ponteiro',x:cx,y:cy,b:b|B()},{t:'ponteiro',x:cx,y:cy,b:B()}]);
+  tp.addEventListener('touchstart',e=>{e.preventDefault();
+    if(e.touches.length===1&&dedos===0){const t=e.touches[0];ult={x:t.clientX,y:t.clientY};mov=0;t0=Date.now();}
+    dedos=Math.max(dedos,e.touches.length);
+    if(e.touches.length===2)yRolar=(e.touches[0].clientY+e.touches[1].clientY)/2;
+  },{passive:false});
+  tp.addEventListener('touchmove',e=>{e.preventDefault();
+    if(e.touches.length>=2&&yRolar!==null){const y=(e.touches[0].clientY+e.touches[1].clientY)/2,d=y-yRolar;
+      mov+=Math.abs(d);if(Math.abs(d)>28){clique(d<0?16:8);yRolar=y;}return;}
+    if(!ult||e.touches.length!==1)return;
+    const t=e.touches[0],dx=t.clientX-ult.x,dy=t.clientY-ult.y;
+    mov+=Math.abs(dx)+Math.abs(dy);ult={x:t.clientX,y:t.clientY};mover(dx,dy);
+  },{passive:false});
+  tp.addEventListener('touchend',e=>{e.preventDefault();
+    if(e.touches.length>0)return;
+    if(Date.now()-t0<300&&mov<12)clique(dedos>=2?4:1); // toque = clique; 2 dedos = botão direito
+    dedos=0;yRolar=null;ult=null;
+  },{passive:false});
+  document.getElementById('arrastar').onclick=e=>{segurando=!segurando;e.target.classList.toggle('on',segurando);
+    manda([{t:'ponteiro',x:cx,y:cy,b:B()}]);};
+  info.textContent='controle';
+} else {
+  conectar();
+}
 // ---- toque = mouse (toque: clique · arrastar: arrasta · segurar: botão direito · 2 dedos: rolar) ----
 function pos(t){const r=c.getBoundingClientRect();return{x:(t.clientX-r.left)*W/r.width,y:(t.clientY-r.top)*H/r.height};}
 let ini=null, longo=null, arrastando=false, ultimoY=null;
