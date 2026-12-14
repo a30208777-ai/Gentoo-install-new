@@ -15,8 +15,15 @@ trap 'docker rm -f "$NOME" >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
 docker pull -q "$IMAGEM"
 docker run --name "$NOME" --security-opt seccomp=unconfined "$IMAGEM" bash -c '
 	set -e
-	apt-get update -q
-	apt-get install -y -q qemu-system-aarch64-headless qemu-utils
+	# o espelho do Termux às vezes está no meio de uma sincronização: tenta de novo
+	for i in 1 2 3 4 5; do
+		apt-get update -q -o Acquire::Retries=3 2>&1 | tee /tmp/apt.log
+		grep -q "^E:" /tmp/apt.log || break
+		echo "apt update falhou (tentativa $i); esperando o espelho..." >&2
+		[ "$i" = 5 ] && exit 1
+		sleep $((i * 20))
+	done
+	apt-get install -y -q -o Acquire::Retries=3 qemu-system-aarch64-headless qemu-utils
 	dpkg-query -W -f="\${Package} \${Version}\n" > "$PREFIX/tmp/versoes-gsd.txt"
 	"$PREFIX/bin/qemu-system-aarch64" --version
 '
