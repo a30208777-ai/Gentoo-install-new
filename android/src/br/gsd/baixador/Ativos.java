@@ -29,15 +29,32 @@ final class Ativos {
             versao = 0;
         }
         File marca = new File(pasta, ".versao-" + versao);
-        String[] arquivos = c.getAssets().list("qemu");
-        if (!marca.exists() && arquivos != null) {
-            for (String a : arquivos) copiar(c.getAssets(), "qemu/" + a, new File(pasta, a));
+        if (!marca.exists()) {
+            copiarPasta(c.getAssets(), "qemu", pasta); // firmware UEFI + keymaps/ (teclado da tela VNC)
             //noinspection ResultOfMethodCallIgnored
             marca.createNewFile();
         }
         File fw = new File(pasta, "edk2-aarch64-code.fd");
         if (!fw.exists()) throw new IOException("firmware UEFI não veio no APK");
+        if (!new File(pasta, "keymaps/en-us").exists()) throw new IOException("mapa de teclado (keymaps/en-us) não veio no APK");
         return fw;
+    }
+
+    /** Copia uma pasta dos assets com as subpastas (o AssetManager lista vazio para arquivos). */
+    static void copiarPasta(AssetManager am, String origem, File destino) throws IOException {
+        //noinspection ResultOfMethodCallIgnored
+        destino.mkdirs();
+        String[] itens = am.list(origem);
+        if (itens == null) return;
+        for (String item : itens) {
+            String caminho = origem + "/" + item;
+            String[] dentro = am.list(caminho);
+            if (dentro != null && dentro.length > 0) {
+                copiarPasta(am, caminho, new File(destino, item));
+            } else {
+                copiar(am, caminho, new File(destino, item));
+            }
+        }
     }
 
     static void copiar(AssetManager am, String origem, File destino) throws IOException {

@@ -137,6 +137,12 @@ def main():
             origem = origem[:-4]
         shutil.copy2(origem, os.path.join(fw_dir, fw))
 
+    # mapas de teclado: a tela VNC do QEMU não liga sem keymaps/en-us
+    km = os.path.join(share, "keymaps")
+    if not os.path.isfile(os.path.join(km, "en-us")):
+        raise SystemExit(f"keymaps/en-us não encontrado em {share}")
+    shutil.copytree(km, os.path.join(fw_dir, "keymaps"))
+
     with open(os.path.join(saida, "assets", "qemu", "VERSOES.txt"), "w") as f:
         f.write("QEMU e bibliotecas do repositório Termux (código-fonte: https://github.com/termux/termux-packages)\n")
         f.write("\n".join(versoes) + "\n")
