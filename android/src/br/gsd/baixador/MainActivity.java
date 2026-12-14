@@ -58,7 +58,7 @@ public class MainActivity extends Activity {
     private boolean acompanhando;
     private TextView vmInfo, nuvemInfo;
     private ProgressBar barraNuvem;
-    private Button ligar, verTela, desligarVm, enviarNuvem, baixarNuvem, abrirChrome, naTv;
+    private Button ligar, verTela, desligarVm, enviarNuvem, baixarNuvem, abrirChrome, naTv, esquecerEstado;
     private volatile boolean ocupadoNuvem;
     private TextView csInfo;
     private Button conectarGh, ligarCs, desligarCs, maquinaCs, recriarCs;
@@ -134,6 +134,11 @@ public class MainActivity extends Activity {
         raiz.addView(naTv);
         raiz.addView(desligarVm);
         raiz.addView(botao("Ver o log da máquina (boot)", v -> verLogVm()));
+        esquecerEstado = botao("Esquecer a inicialização salva (ligar do zero)", v -> {
+            new Estado(VmService.pastaVm(this)).apagar();
+            atualizarVm();
+        });
+        raiz.addView(esquecerEstado);
 
         TextView tCs = texto("Codespace (GitHub): o Gentoo roda na nuvem do GitHub", 18);
         tCs.setTypeface(Typeface.DEFAULT_BOLD);
@@ -607,6 +612,11 @@ public class MainActivity extends Activity {
                     .append(String.format(Locale.ROOT, " · %d MB de memória · %d núcleo(s)", mem, cpus));
             t.append("\nISO: ").append(isoVm() != null ? "gsd-arm64.iso" : "baixe a gsd-arm64.iso acima");
             t.append("\nDisco: ").append(disco.exists() ? Escolha.humano(disco.length()) + " usados" : "ainda não criado");
+            Estado est = new Estado(VmService.pastaVm(this));
+            t.append("\nInicialização: ").append(est.existe()
+                    ? "salva (" + Escolha.humano(est.bin.length()) + ") — liga em segundos"
+                    : "ainda não salva — o app salva sozinho quando o Gentoo terminar de ligar");
+            if (!VmService.avisoEstado().isEmpty()) t.append("\n").append(VmService.avisoEstado());
         }
         vmInfo.setText(t);
         ligar.setVisibility(rodando ? View.GONE : View.VISIBLE);
@@ -615,6 +625,7 @@ public class MainActivity extends Activity {
         abrirChrome.setVisibility(rodando ? View.VISIBLE : View.GONE);
         naTv.setVisibility(rodando ? View.VISIBLE : View.GONE);
         desligarVm.setVisibility(rodando ? View.VISIBLE : View.GONE);
+        esquecerEstado.setVisibility(!rodando && new Estado(VmService.pastaVm(this)).existe() ? View.VISIBLE : View.GONE);
         enviarNuvem.setEnabled(!rodando && !ocupadoNuvem && disco.exists());
         baixarNuvem.setEnabled(!rodando && !ocupadoNuvem);
         String servidor = prefs.getString("nuvem_url", "");

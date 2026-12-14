@@ -15,6 +15,7 @@ c, _ = srv.accept()
 f = c.makefile("rwb")
 f.write(b'{"QMP": {"version": {}, "capabilities": []}}\n')
 f.flush()
+pausada = False
 for linha in f:
     cmd = json.loads(linha)
     if cmd["execute"] == "screendump":
@@ -24,5 +25,18 @@ for linha in f:
         with open(saida, "a") as s:
             for e in cmd["arguments"]["events"]:
                 s.write(json.dumps(e, sort_keys=True) + "\n")
-    f.write(b'{"event": "RESET"}\n{"return": {}}\n')  # um evento solto no meio: o app ignora
+    ret = {}
+    if cmd["execute"] == "migrate":  # "hibernação": grava o estado no arquivo e pausa
+        with open(cmd["arguments"]["uri"][len("file:"):], "wb") as s:
+            s.write(b"estado-da-maquina")
+        pausada = True
+    elif cmd["execute"] == "query-migrate":
+        ret = {"status": "completed"}
+    elif cmd["execute"] == "query-status":
+        ret = {"running": not pausada, "status": "postmigrate" if pausada else "running"}
+    elif cmd["execute"] == "cont":
+        pausada = False
+        with open(saida, "a") as s:
+            s.write("cont\n")
+    f.write(b'{"event": "RESET"}\n' + json.dumps({"return": ret}).encode() + b"\n")  # evento solto: o app ignora
     f.flush()

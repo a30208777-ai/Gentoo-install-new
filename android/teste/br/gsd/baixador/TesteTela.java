@@ -149,6 +149,31 @@ public class TesteTela {
         vigia.registrar(true);
         ok("normal".equals(vigia.modo) && vigia.avisoId == 2, "/opt voltou: volta para a normal");
         ponte2.parar();
+
+        // --- inicialização salva (hibernação pelo QMP) ---
+        File pv = new File(pasta, "vm");
+        pv.mkdirs();
+        File iso = new File(pasta, "gsd-arm64.iso"), disco = new File(pv, "disco.qcow2");
+        Files.write(iso.toPath(), new byte[]{1, 2, 3});
+        Files.write(disco.toPath(), new byte[200_000]);
+        Estado est = new Estado(pv);
+        String chave = Estado.chave(iso, disco, 2048, 3, 7);
+        ok(Estado.podeSalvar(iso, disco) && !Estado.podeSalvar(null, disco), "só salva no live (com a ISO) e disco em branco");
+        ok(tela.salvarEstado(est.temporario(), 10_000) == null && est.temporario().length() > 0,
+                "o QEMU grava o estado inteiro da máquina");
+        Thread.sleep(300);
+        ok(new String(Files.readAllBytes(rec.toPath()), StandardCharsets.UTF_8).contains("cont"),
+                "depois de salvar, a máquina continua (cont)");
+        est.confirmar(chave);
+        ok(est.existe() && est.serve(chave) && est.argumentos().get(1).equals("file:" + est.bin.getPath()),
+                "estado salvo serve para a mesma máquina (-incoming file:)");
+        ok(!est.serve(Estado.chave(iso, disco, 4096, 3, 7)) && !est.serve(Estado.chave(iso, disco, 2048, 3, 8)),
+                "outra memória ou outra versão do app: não serve");
+        Files.write(disco.toPath(), new byte[5_000_000]);
+        ok(!est.serve(Estado.chave(iso, disco, 2048, 3, 7)) && !Estado.podeSalvar(iso, disco),
+                "o disco mudou (Gentoo instalado): não serve e não salva mais");
+        est.apagar();
+        ok(!est.existe() && !est.temporario().exists(), "esquecer apaga tudo");
         tela.fechar();
         falso.destroy();
 

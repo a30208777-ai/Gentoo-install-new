@@ -106,6 +106,34 @@ final class Tela {
         }
     }
 
+    // ---------- inicialização salva ----------
+
+    /**
+     * Grava o estado inteiro da máquina (memória, processador emulado, dispositivos) em um arquivo,
+     * como uma hibernação, e continua rodando. Devolve null se deu certo, ou o motivo do erro.
+     */
+    String salvarEstado(File destino, long limiteMs) throws IOException {
+        comando("{\"execute\":\"migrate\",\"arguments\":{\"uri\":" + JSONObject.quote("file:" + destino.getPath()) + "}}");
+        long fim = System.currentTimeMillis() + limiteMs;
+        String status, erro = "";
+        while (true) {
+            JSONObject r = comando("{\"execute\":\"query-migrate\"}").optJSONObject("return");
+            status = r == null ? "" : r.optString("status");
+            if (r != null) erro = r.optString("error-desc", "");
+            if ("completed".equals(status) || "failed".equals(status) || "cancelled".equals(status)) break;
+            if (System.currentTimeMillis() > fim) {
+                comando("{\"execute\":\"migrate_cancel\"}");
+                erro = "demorou demais";
+                break;
+            }
+            dormir(500);
+        }
+        // terminando, o QEMU deixa a máquina pausada: continua de onde estava
+        JSONObject q = comando("{\"execute\":\"query-status\"}").optJSONObject("return");
+        if (q != null && !q.optBoolean("running", true)) comando("{\"execute\":\"cont\"}");
+        return "completed".equals(status) ? null : (erro.isEmpty() ? status : erro);
+    }
+
     // ---------- prints ----------
 
     /** Tira um print da tela (PPM: "P6 largura altura 255" + RGB). */

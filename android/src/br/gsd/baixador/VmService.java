@@ -28,6 +28,7 @@ public class VmService extends Service {
     private Vigia vigia;       // vigia a versão normal (/opt/gsd dentro do Gentoo)
     private PonteTela ponte;   // a tela no app e no Chrome: http://127.0.0.1:8090/
     private static volatile String ultimoErro = "";
+    private static volatile String avisoEstado = ""; // inicialização salva: o que está acontecendo
 
     public static boolean rodando() {
         Process p = processo;
@@ -42,6 +43,10 @@ public class VmService extends Service {
 
     public static String ultimoErro() {
         return ultimoErro;
+    }
+
+    public static String avisoEstado() {
+        return avisoEstado;
     }
 
     public static File pastaVm(android.content.Context c) {
@@ -107,30 +112,120 @@ public class VmService extends Service {
         File libs = new File(getApplicationInfo().nativeLibraryDir);
         File qemu = new File(libs, "libqemu_system_aarch64.so");
         File qemuImg = new File(libs, "libqemu_img.so");
+        Estado estado = new Estado(pastaVm(this));
         try {
             File fw = Ativos.firmware(this);
             File disco = disco(this);
             if (!disco.exists()) executar(Maquina.criarDisco(qemuImg, disco, 64), libs);
-            List<String> cmd = Maquina.comando(qemu, fw, iso, disco, mem, cpus, serial(this));
-            ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true)
-                    .redirectOutput(log(this));
-            pb.environment().put("LD_LIBRARY_PATH", libs.getPath());
-            pb.environment().put("TMPDIR", getCacheDir().getPath());
-            pb.environment().put("HOME", pastaVm(this).getPath());
-            ultimoErro = "";
-            processo = pb.start();
-            ligarTela();
-            int codigo = processo.waitFor();
-            if (codigo != 0) ultimoErro = "O QEMU parou (código " + codigo + "). " + Ativos.fimDoLog(log(this));
+            for (int tentativa = 0; tentativa < 2; tentativa++) {
+                // continua da inicialização salva, se ela for desta mesma máquina
+                String chave = Estado.chave(iso, disco, mem, cpus, versaoApp());
+                boolean restaurar = estado.serve(chave);
+                if (!restaurar && estado.existe()) estado.apagar(); // de outra ISO/disco/versão: não serve
+                List<String> cmd = Maquina.comando(qemu, fw, iso, disco, mem, cpus, serial(this));
+                if (restaurar) cmd.addAll(estado.argumentos());
+                avisoEstado = restaurar ? "Continuando da inicialização salva (sem esperar o boot)." : "";
+                ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true)
+                        .redirectOutput(log(this));
+                pb.environment().put("LD_LIBRARY_PATH", libs.getPath());
+                pb.environment().put("TMPDIR", getCacheDir().getPath());
+                pb.environment().put("HOME", pastaVm(this).getPath());
+                ultimoErro = "";
+                long inicio = System.currentTimeMillis();
+                processo = pb.start();
+                ligarTela();
+                if (!restaurar && Estado.podeSalvar(iso, disco)) guardarInicializacao(estado, iso, disco, mem, cpus);
+                int codigo = processo.waitFor();
+                pararTela();
+                if (restaurar && codigo != 0 && System.currentTimeMillis() - inicio < 120_000) {
+                    // o estado salvo não carregou: apaga e liga do jeito normal
+                    estado.apagar();
+                    avisoEstado = "A inicialização salva não carregou; liguei do jeito normal.";
+                    continue;
+                }
+                if (codigo != 0) ultimoErro = "O QEMU parou (código " + codigo + "). " + Ativos.fimDoLog(log(this));
+                break;
+            }
         } catch (IOException | InterruptedException e) {
             ultimoErro = "Não consegui ligar a máquina virtual: " + e.getMessage();
         } finally {
-            if (ponte != null) ponte.parar();
-            if (tela != null) tela.fechar();
-            if (vigia != null) vigia.ligado = false;
+            pararTela();
             processo = null;
             stopForeground(true);
             stopSelf();
+        }
+    }
+
+    private void pararTela() {
+        if (ponte != null) ponte.parar();
+        if (tela != null) tela.fechar();
+        if (vigia != null) vigia.ligado = false;
+        ponte = null;
+        tela = null;
+        vigia = null;
+    }
+
+    private long versaoApp() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Quando o Gentoo termina de ligar (a versão normal da tela responde, ou o login apareceu há
+     * 3 minutos), grava o estado inteiro da máquina: da próxima vez ela continua dali em segundos.
+     */
+    private void guardarInicializacao(Estado estado, File iso, File disco, long mem, int cpus) {
+        Process meu = processo;
+        Thread t = new Thread(() -> {
+            long loginEm = 0;
+            while (processo == meu && rodando()) {
+                dormir(5000);
+                Tela tl = tela;
+                if (tl == null || !tl.vivo) continue;
+                boolean normal = vigia != null && "normal".equals(vigia.modo);
+                if (loginEm == 0 && Ativos.fimDoLog(serial(this), 3000).contains("login:")) {
+                    loginEm = System.currentTimeMillis();
+                }
+                if (!normal && (loginEm == 0 || System.currentTimeMillis() - loginEm < 180_000)) continue;
+                if (normal) dormir(20_000); // a área de trabalho termina de abrir
+                if (processo != meu || !Estado.podeSalvar(iso, disco)) return;
+                long livre = new android.os.StatFs(pastaVm(this).getPath()).getAvailableBytes();
+                if (livre < (mem + 512) * Maquina.MB) {
+                    avisoEstado = "Sem espaço no celular para salvar a inicialização (precisa de uns "
+                            + Escolha.humano((mem + 512) * Maquina.MB) + ").";
+                    return;
+                }
+                avisoEstado = "Salvando a inicialização (a máquina pausa alguns segundos)...";
+                try {
+                    //noinspection ResultOfMethodCallIgnored
+                    estado.temporario().delete();
+                    String erro = tl.salvarEstado(estado.temporario(), 15 * 60_000);
+                    if (erro == null) {
+                        estado.confirmar(Estado.chave(iso, disco, mem, cpus, versaoApp()));
+                        avisoEstado = "Inicialização salva: da próxima vez o Gentoo liga em segundos.";
+                    } else {
+                        estado.apagar();
+                        avisoEstado = "Não consegui salvar a inicialização: " + erro;
+                    }
+                } catch (IOException e) {
+                    estado.apagar();
+                    avisoEstado = "Não consegui salvar a inicialização: " + e.getMessage();
+                }
+                return;
+            }
+        }, "guardar-inicializacao");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void dormir(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
