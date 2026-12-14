@@ -1,0 +1,60 @@
+#!/bin/bash
+# gsd-placa — escolhe a placa de vídeo do X: a de verdade ou a FALSA (driver "dummy").
+#   gsd-placa decidir   no boot: falsa se o kernel pediu (gsd.placa=falsa) ou se não há placa nenhuma
+#   gsd-placa falsa     liga a placa falsa (a imagem sai só pelo /opt -> site/TV/APK)
+#   gsd-placa real      volta para a placa de verdade
+# A placa escolhida fica em /run/gsd/placa (o /opt mostra isso na página).
+set -u
+CONF=/etc/X11/xorg.conf.d/10-gsd-placa-falsa.conf
+mkdir -p /run/gsd /etc/X11/xorg.conf.d
+
+falsa() {
+	cat >"$CONF" <<-'EOF'
+	# Placa de vídeo FALSA do GSD (gerada pelo /opt/gsd/gsd-placa — não edite)
+	# O X desenha na memória; o /opt/gsd tira o print e manda para o site/TV/APK.
+	Section "Device"
+	    Identifier "gsd-placa-falsa"
+	    Driver "dummy"
+	    VideoRam 256000
+	EndSection
+	Section "Monitor"
+	    Identifier "gsd-monitor-falso"
+	    HorizSync 5.0-1000.0
+	    VertRefresh 5.0-200.0
+	    Modeline "1280x720" 74.25 1280 1390 1430 1650 720 725 730 750 +hsync +vsync
+	EndSection
+	Section "Screen"
+	    Identifier "gsd-tela-falsa"
+	    Device "gsd-placa-falsa"
+	    Monitor "gsd-monitor-falso"
+	    DefaultDepth 24
+	    SubSection "Display"
+	        Depth 24
+	        Modes "1280x720"
+	    EndSubSection
+	EndSection
+	EOF
+	echo falsa >/run/gsd/placa
+}
+
+real() {
+	rm -f "$CONF"
+	echo real >/run/gsd/placa
+}
+
+tem_placa() { compgen -G '/dev/dri/card*' >/dev/null || [ -e /dev/fb0 ]; }
+
+case "${1:-decidir}" in
+falsa) falsa ;;
+real) real ;;
+decidir)
+	if grep -qw 'gsd.placa=falsa' /proc/cmdline; then
+		falsa
+		exit 0
+	fi
+	# o driver de vídeo pode demorar um pouco para aparecer
+	for _ in 1 2 3 4 5 6 7 8 9 10; do tem_placa && break; sleep 0.5; done
+	if tem_placa; then real; else falsa; fi
+	;;
+*) echo "uso: gsd-placa decidir|falsa|real" >&2; exit 2 ;;
+esac

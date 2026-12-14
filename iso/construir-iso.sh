@@ -45,6 +45,9 @@ fi
 # sem preservar o dono: no CI o repositório é do usuário do runner (uid 1001) e o /etc da ISO
 # ficava com esse dono (polkit e systemd-tmpfiles recusavam: "unsafe path transition")
 cp -a --no-preserve=ownership "$RAIZ_REPO/sistema/." "$RFS/"
+# /opt/gsd: o mesmo start.py, em modo --convidado (tela do X -> site/TV/APK)
+install -m 0755 "$RAIZ_REPO/start.py" "$RFS/opt/gsd/start.py"
+cp "$RAIZ_REPO/iso/grub.cfg" "$RFS/root/gsd-grub.cfg"
 touch "$RFS/etc/gsd/live"
 cp -L /etc/resolv.conf "$RFS/etc/"
 mkdir -p "$RFS/etc/portage/binrepos.conf" "$RFS/etc/portage/package.use" "$RFS/etc/portage/package.license" "$RFS/mnt/saida"
@@ -76,8 +79,12 @@ source /etc/profile
 emerge-webrsync -q
 echo 'GRUB_PLATFORMS="$GRUB_PLAT"' >>/etc/portage/make.conf
 emerge --getbinpkg --noreplace --quiet-build=y --ask=n \
-	$GSD_PACOTES_BASE sys-kernel/dracut sys-fs/squashfs-tools dev-libs/libisoburn \
+	$GSD_PACOTES_BASE $GSD_PACOTES_OPT sys-kernel/dracut sys-fs/squashfs-tools dev-libs/libisoburn \
 	sys-fs/mtools sys-fs/dosfstools sys-apps/gptfdisk
+# tela de boot amigável: se não der para instalar, o boot só fica com as linhas de texto
+emerge --getbinpkg --noreplace --quiet-build=y --ask=n $GSD_PACOTES_BOOT_BONITO || echo "AVISO: sem plymouth"
+# /opt/gsd: serviços da tela, placa falsa travada, tema do plymouth
+/opt/gsd/configurar
 # usuário do live (sem senha, doas liberado para instalar)
 id gentoo >/dev/null 2>&1 || useradd -m -G wheel,audio,video,portage -s /bin/bash gentoo
 passwd -d gentoo
@@ -111,17 +118,9 @@ for k in /lib/modules/\$KVER/vmlinuz /usr/src/linux-\$KVER/arch/*/boot/bzImage /
 done
 [ -f "\$I/boot/vmlinuz" ] || { echo "kernel não encontrado" >&2; exit 1; }
 cp /boot/initramfs-live.img "\$I/boot/initramfs"
-cat >"\$I/boot/grub/grub.cfg" <<'G'
-set timeout=5
-menuentry "Gentoo Sob Demanda (live)" {
-	linux /boot/vmlinuz root=live:CDLABEL=GSD rd.live.image quiet
-	initrd /boot/initramfs
-}
-menuentry "Gentoo Sob Demanda (modo seguro)" {
-	linux /boot/vmlinuz root=live:CDLABEL=GSD rd.live.image nomodeset
-	initrd /boot/initramfs
-}
-G
+# menu de boot gráfico: Normal / Recuperação (placa falsa) / Modo texto
+cp /root/gsd-grub.cfg "\$I/boot/grub/grub.cfg"
+python3 /opt/gsd/tema-grub "\$I/boot/grub/themes/gsd"
 rm -rf /var/cache/binpkgs/* /var/cache/distfiles/* /var/tmp/portage
 # squashfs-tools já vem no stage3 sem xz: reinstala com a opção nova; se não der, usa gzip
 emerge --oneshot --newuse --getbinpkg --quiet-build=y --ask=n sys-fs/squashfs-tools || true
@@ -130,10 +129,10 @@ echo "compressão do squashfs: \$COMP"
 # comprime uma visão "limpa" da raiz (bind sem /proc, /sys, /dev e /run montados)
 mkdir -p /mnt/raiz-live; mount --bind / /mnt/raiz-live
 mksquashfs /mnt/raiz-live "\$I/LiveOS/squashfs.img" -comp "\$COMP" -noappend -wildcards \
-	-e 'mnt/*' 'tmp/*' 'var/tmp/*' 'var/cache/distfiles/*' 'var/cache/binpkgs/*' root/construir.sh
+	-e 'mnt/*' 'tmp/*' 'var/tmp/*' 'var/cache/distfiles/*' 'var/cache/binpkgs/*' root/construir.sh root/gsd-grub.cfg
 umount /mnt/raiz-live
 grub-mkrescue -o /mnt/saida/gsd-$ARCH.iso "\$I" -- -volid GSD -compliance iso_9660_level=3
 EOF
 chroot "$RFS" /bin/bash /root/construir.sh
-rm -f "$RFS/root/construir.sh"
+rm -f "$RFS/root/construir.sh" "$RFS/root/gsd-grub.cfg"
 gsd_log "ISO pronta: $TRAB/gsd-$ARCH.iso"

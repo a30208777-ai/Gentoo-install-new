@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+# /opt/gsd: tira print da tela do X (placa de verdade ou falsa) e manda para o site/TV/APK.
+# Se cair, o supervise-daemon liga de novo; enquanto isso a tela vai pela versão de recuperação.
+
+description="GSD: tela do Gentoo para o site/TV/APK (/opt/gsd)"
+supervisor=supervise-daemon
+command=/usr/bin/python3
+respawn_delay=2
+respawn_max=0
+output_log=/var/log/gsd-tela.log
+error_log=/var/log/gsd-tela.log
+
+depend() {
+	need localmount
+	after gsd-placa display-manager net
+}
+
+start_pre() {
+	# 0.0.0.0 só dentro do QEMU (lá só a própria máquina chega pela porta 8090);
+	# num computador de verdade a tela NÃO fica aberta para a rede.
+	host=127.0.0.1
+	if grep -qs QEMU /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name \
+		|| grep -qs 'linux,dummy-virt\|qemu' /proc/device-tree/compatible; then
+		host=0.0.0.0
+	fi
+	command_args="/opt/gsd/start.py --convidado --display :0 --porta 8090 --host $host"
+}

@@ -1,0 +1,12 @@
+#!/sbin/openrc-run
+# Vigia a versão normal: placa falsa se o X não ligar; pausa os apps pesados se o /opt cair.
+
+description="GSD: vigia da tela (placa falsa e pausa dos apps pesados)"
+supervisor=supervise-daemon
+command=/opt/gsd/gsd-vigia
+respawn_delay=2
+respawn_max=0
+
+depend() {
+	after gsd-placa gsd-tela display-manager
+}

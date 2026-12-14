@@ -40,7 +40,8 @@ etc/xdg/autostart/gsd-atalho.desktop etc/env.d/99gsd etc/xdg/xfce4/helpers.rc et
 usr/local/share/xfce4 usr/local/lib/gsd usr/local/bin/gsd-ondemand \
 usr/local/bin/gsd-atalho usr/local/bin/gsd-executar usr/local/sbin/gsd-emerge \
 usr/local/share/applications usr/local/bin/gsd-jogo usr/local/bin/gsd-egg-sessao \
-usr/local/sbin/gsd-egg-root etc/xdg/autostart/gsd-egg.desktop"
+usr/local/sbin/gsd-egg-root etc/xdg/autostart/gsd-egg.desktop \
+opt/gsd etc/init.d/gsd-placa etc/init.d/gsd-tela etc/init.d/gsd-vigia"
 
 gsd_log() { printf '[gsd] %s\n' "$*" >&2; }
 gsd_morrer() { gsd_log "ERRO: $*"; exit 1; }
@@ -200,6 +201,8 @@ gsd_portage_base() { # raiz arch
 	echo "app-portage/pfl -network-cron" >"$p/package.use/gsd-base"
 	# sxhkd (atalhos) não tem keyword em todas as arquiteturas (ex.: arm64): aceita qualquer uma
 	echo "x11-misc/sxhkd **" >"$p/package.accept_keywords/gsd-base"
+	# /opt/gsd: xdotool e a placa falsa podem estar só em teste (~arch) em algumas arquiteturas
+	printf '%s\n' "x11-misc/xdotool ~$2" "x11-drivers/xf86-video-dummy ~$2" >>"$p/package.accept_keywords/gsd-base"
 	echo "sys-kernel/linux-firmware linux-fw-redistributable" >"$p/package.license/gsd"
 }
 

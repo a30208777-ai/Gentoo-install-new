@@ -3,7 +3,7 @@ name: Gerar ISO
 on:
   push:
     branches: [main, "ccr-*"]
-    paths: ["iso/**", "sistema/**", "tests/**", ".github/workflows/iso.yml"]
+    paths: ["iso/**", "sistema/**", "tests/**", "start.py", ".github/workflows/iso.yml"]
   workflow_dispatch:
 
 concurrency:

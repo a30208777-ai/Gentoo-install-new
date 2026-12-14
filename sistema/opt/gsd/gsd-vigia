@@ -1,0 +1,116 @@
+#!/bin/bash
+# gsd-vigia — fica de olho na versão normal do GSD dentro do Gentoo.
+#  * O X nunca subiu com a placa de verdade? Liga a placa de vídeo FALSA e reinicia a tela.
+#  * O /opt/gsd (a tela que vai para o site/TV/APK) parou de responder? A tela troca para a
+#    versão de recuperação (feita pelo QEMU, fora daqui) e este vigia PAUSA os apps que estão
+#    pesando no processador (SIGSTOP), para sobrar força. Quando o /opt volta, eles continuam
+#    de onde pararam (SIGCONT). Os apps leves nem percebem.
+set -u
+PORTA=${GSD_PORTA_OPT:-8090}
+LIMITE_CPU=${GSD_LIMITE_CPU:-40}   # % de um núcleo: acima disso o app é "pesado"
+PAUSADOS=/run/gsd/pausados
+AVISO=/run/gsd/aviso
+mkdir -p /run/gsd
+: >"$PAUSADOS"
+
+# processos que nunca são pausados (a própria tela, a sessão, o som...)
+PROTEGIDOS='^(X|Xorg|xinit|lightdm|lightdm-gtk-gre|xfce4-session|xfwm4|xfce4-panel|xfdesktop|xfsettingsd|xfconfd|Thunar|dbus-daemon|dbus-launch|pipewire|wireplumber|pulseaudio|at-spi-bus-laun|at-spi2-registr|gvfsd|polkitd|NetworkManager|nm-applet|elogind|sxhkd|python3|python|bash|sh|doas|sudo|su|login|agetty|sshd)$'
+
+opt_ok() {
+	local e
+	e=$(wget -q -T 3 -t 1 -O- "http://127.0.0.1:$PORTA/estado" 2>/dev/null) || return 1
+	case "$e" in *'"vivo": true'*) ;; *) return 1 ;; esac
+	case "$e" in *'"largura": 0'*) return 1 ;; esac
+	return 0
+}
+
+ticks() { # pid -> utime+stime (em tiques do relógio)
+	local s
+	s=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+	s=${s##*) }
+	# shellcheck disable=SC2086
+	set -- $s
+	echo $(( ${12} + ${13} ))
+}
+
+usuarios_pids() { # processos de pessoas (uid >= 1000), um por linha: pid nome
+	local d uid nome
+	for d in /proc/[0-9]*; do
+		uid=$(awk '/^Uid:/{print $2; exit}' "$d/status" 2>/dev/null) || continue
+		[ -n "$uid" ] && [ "$uid" -ge 1000 ] || continue
+		nome=$(cat "$d/comm" 2>/dev/null) || continue
+		[[ $nome =~ $PROTEGIDOS ]] && continue
+		echo "${d#/proc/} $nome"
+	done
+}
+
+avisar() { # mensagem para quem está usando (notificação na tela) e para o arquivo de aviso
+	local msg="$1" pid user env
+	echo "$(date '+%H:%M:%S') $msg" >>"$AVISO"
+	logger -t gsd-vigia "$msg" 2>/dev/null || true
+	for pid in $(pgrep -x xfce4-session 2>/dev/null); do
+		user=$(stat -c %U "/proc/$pid") || continue
+		env=$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | grep -E '^(DISPLAY|DBUS_SESSION_BUS_ADDRESS|XAUTHORITY)=' | tr '\n' ' ')
+		# shellcheck disable=SC2086
+		su "$user" -s /bin/sh -c "env $env notify-send -i dialog-warning 'Gentoo Sob Demanda' \"\$0\"" "$msg" 2>/dev/null || true
+	done
+}
+
+pausar_pesados() {
+	local -A antes
+	local pid nome t n=0 hz
+	hz=$(getconf CLK_TCK 2>/dev/null || echo 100)
+	while read -r pid nome; do antes[$pid]=$(ticks "$pid") || true; done < <(usuarios_pids)
+	sleep 1
+	while read -r pid nome; do
+		[ -n "${antes[$pid]:-}" ] || continue
+		t=$(ticks "$pid") || continue
+		if [ $(( (t - antes[$pid]) * 100 / hz )) -ge "$LIMITE_CPU" ]; then
+			kill -STOP "$pid" 2>/dev/null && { echo "$pid $nome" >>"$PAUSADOS"; n=$((n + 1)); }
+		fi
+	done < <(usuarios_pids)
+	if [ "$n" -gt 0 ]; then
+		avisar "O /opt não está respondendo: mudei para a versão de recuperação e pausei $n app(s) pesado(s): $(awk '{print $2}' "$PAUSADOS" | sort -u | tr '\n' ' ')"
+	else
+		avisar "O /opt não está respondendo: mudei para a versão de recuperação. Nenhum app estava pesado; todos continuam."
+	fi
+}
+
+retomar() {
+	local pid nome
+	while read -r pid nome; do kill -CONT "$pid" 2>/dev/null || true; done <"$PAUSADOS"
+	[ -s "$PAUSADOS" ] && avisar "O /opt voltou: versão normal de novo. Os apps pausados continuaram de onde pararam."
+	: >"$PAUSADOS"
+}
+
+tem_x() { pgrep -x Xorg >/dev/null || pgrep -x X >/dev/null; }
+
+inicio=$(date +%s)
+falhas=0 caiu=0 ja_respondeu=0 trocou_placa=0
+trap 'retomar; exit 0' TERM INT
+while sleep 2; do
+	agora=$(date +%s)
+	# a tela de boot (plymouth) não pode segurar a placa se o X não subiu
+	if [ $((agora - inicio)) -gt 60 ] && ! tem_x && command -v plymouth >/dev/null && plymouth --ping 2>/dev/null; then
+		plymouth quit || true
+	fi
+	# o X não subiu com a placa de verdade: placa falsa (uma vez por boot)
+	if [ "$trocou_placa" = 0 ] && [ $((agora - inicio)) -gt 90 ] && ! tem_x \
+		&& [ "$(cat /run/gsd/placa 2>/dev/null)" = real ]; then
+		trocou_placa=1
+		/opt/gsd/gsd-placa falsa
+		avisar "A tela não ligou com a placa de vídeo de verdade: liguei a placa de vídeo falsa (a imagem vai pelo /opt)."
+		rc-service display-manager restart >/dev/null 2>&1 || true
+	fi
+	if opt_ok; then
+		falhas=0
+		ja_respondeu=1
+		if [ "$caiu" = 1 ]; then caiu=0; retomar; fi
+	else
+		falhas=$((falhas + 1))
+		if [ "$ja_respondeu" = 1 ] && [ "$caiu" = 0 ] && [ "$falhas" -ge 3 ]; then
+			caiu=1
+			pausar_pesados
+		fi
+	fi
+done

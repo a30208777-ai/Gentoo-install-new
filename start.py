@@ -1327,6 +1327,8 @@ def main(argv=None):
     ap.add_argument("--convidado", action="store_true",
                     help="modo /opt/gsd: roda DENTRO do Gentoo, tira print do X (placa real ou falsa)")
     ap.add_argument("--display", default=":0", help="(--convidado) tela do X")
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="(--convidado) endereço da página; 0.0.0.0 só dentro do QEMU (o gsd-tela decide)")
     a = ap.parse_args(argv)
     if a.convidado:
         return modo_convidado(a)
@@ -1403,7 +1405,7 @@ def modo_convidado(a):
         placa = "real"
     tela = TelaX(a.display, gravar=a.gravar, placa=placa)
     threading.Thread(target=tela.rodar, daemon=True).start()
-    web = servidor(tela, a.porta, host="0.0.0.0")  # 0.0.0.0: a rede da máquina virtual (só o QEMU chega)
+    web = servidor(tela, a.porta, host=a.host)
     print(f"/opt/gsd: tela {a.display} (placa {placa}) na porta {a.porta}", flush=True)
     try:
         web.serve_forever()

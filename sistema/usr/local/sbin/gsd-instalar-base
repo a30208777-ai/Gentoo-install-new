@@ -133,7 +133,11 @@ instalar() {
 	echo "35" >&3; echo "# Baixando a árvore do Portage..." >&3
 	emerge-webrsync -q
 	echo "45" >&3; echo "# Instalando kernel, desktop e ferramentas (binários)..." >&3
-	emerge --getbinpkg --quiet-build=y --ask=n $GSD_PACOTES_BASE
+	emerge --getbinpkg --quiet-build=y --ask=n $GSD_PACOTES_BASE $GSD_PACOTES_OPT
+	emerge --getbinpkg --noreplace --quiet-build=y --ask=n $GSD_PACOTES_BOOT_BONITO || echo "AVISO: sem plymouth"
+	/opt/gsd/configurar
+	# plymouth instalado depois do kernel: refaz o initramfs para a tela de boot entrar nele
+	if command -v plymouth >/dev/null; then emerge --config sys-kernel/gentoo-kernel-bin || true; fi
 	echo "85" >&3; echo "# Configurando idioma, fuso e teclado..." >&3
 	echo "$GSD_LOCALE UTF-8" >>/etc/locale.gen; locale-gen
 	eselect locale set "$GSD_LOCALE" || true
@@ -160,6 +164,14 @@ instalar() {
 	else
 		grub-install --target=i386-pc "$DISCO"
 	fi
+	# menu de boot gráfico do GSD e boot sem as linhas de código
+	python3 /opt/gsd/tema-grub /boot/grub/themes/gsd || true
+	{
+		echo 'GRUB_THEME="/boot/grub/themes/gsd/theme.txt"'
+		echo 'GRUB_GFXMODE="1024x768x32,1024x768x24,800x600x32,auto"'
+		echo 'GRUB_GFXPAYLOAD_LINUX="keep"'
+		echo 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0"'
+	} >>/etc/default/grub
 	grub-mkconfig -o /boot/grub/grub.cfg
 	EOF
 	chroot "$ALVO" /bin/bash /root/gsd-chroot.sh

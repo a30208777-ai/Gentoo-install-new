@@ -1,0 +1,33 @@
+#!/bin/bash
+# /opt/gsd/configurar — liga o /opt do GSD num Gentoo (roda dentro do chroot: ISO e instalador).
+#  * serviços: gsd-placa (placa de vídeo de verdade ou falsa), gsd-tela (/opt -> site/TV/APK) e
+#    gsd-vigia (troca de placa e pausa dos apps pesados quando o /opt cai)
+#  * o driver da placa falsa é do GSD e NUNCA é atualizado: fica travado na versão instalada
+#  * tela de boot amigável (plymouth), se estiver instalada, no lugar das linhas de código
+set -u
+cd /
+
+# --- a placa falsa nunca é atualizada ---
+mkdir -p /etc/portage/package.mask
+v=$(portageq best_version / x11-drivers/xf86-video-dummy 2>/dev/null || true)
+if [ -n "$v" ]; then
+	{
+		echo "# Driver da placa de vídeo falsa do GSD: travado na versão instalada (não atualizar nunca)."
+		echo ">$v"
+	} >/etc/portage/package.mask/gsd-placa-falsa
+	echo "placa falsa travada em $v"
+else
+	echo "AVISO: x11-drivers/xf86-video-dummy não está instalado (a placa falsa não vai funcionar)" >&2
+fi
+
+# --- serviços ---
+chmod +x /opt/gsd/gsd-placa /opt/gsd/gsd-vigia /opt/gsd/tema-grub /etc/init.d/gsd-placa /etc/init.d/gsd-tela /etc/init.d/gsd-vigia
+for s in gsd-placa gsd-tela gsd-vigia; do rc-update add "$s" default || true; done
+
+# --- tela de boot (plymouth) ---
+if command -v plymouth-set-default-theme >/dev/null; then
+	for t in spinner bgrt two-step text; do
+		if plymouth-set-default-theme "$t" 2>/dev/null; then echo "plymouth: tema $t"; break; fi
+	done
+fi
+exit 0

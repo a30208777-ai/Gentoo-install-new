@@ -15,7 +15,8 @@ igual() { if [ "$2" = "$3" ]; then ok "$1"; else falha "$1: esperado [$3], veio 
 . "$GSD_LIB/comum.sh"
 
 # --- sintaxe ---
-for f in "$R"/sistema/usr/local/bin/* "$R"/sistema/usr/local/sbin/* "$R"/iso/*.sh "$GSD_LIB"/*.sh; do
+for f in "$R"/sistema/usr/local/bin/* "$R"/sistema/usr/local/sbin/* "$R"/iso/*.sh "$GSD_LIB"/*.sh \
+	"$R"/sistema/opt/gsd/gsd-* "$R"/sistema/opt/gsd/configurar "$R"/sistema/etc/init.d/gsd-*; do
 	bash -n "$f" && ok "sintaxe $(basename "$f")" || falha "sintaxe $f"
 done
 
@@ -43,7 +44,14 @@ igual "humano" "$(gsd_humano 1610612736)" "1.5 GB"
 # --- ajustes do Portage ---
 gsd_portage_base "$T/pb" arm64
 igual "pfl sem network-cron" "$(cat "$T/pb/etc/portage/package.use/gsd-base")" "app-portage/pfl -network-cron"
-igual "sxhkd aceito sem keyword" "$(cat "$T/pb/etc/portage/package.accept_keywords/gsd-base")" "x11-misc/sxhkd **"
+igual "sxhkd aceito sem keyword" "$(head -1 "$T/pb/etc/portage/package.accept_keywords/gsd-base")" "x11-misc/sxhkd **"
+igual "placa falsa e xdotool em teste (~arch)" "$(tail -2 "$T/pb/etc/portage/package.accept_keywords/gsd-base" | tr '\n' ' ')" \
+	"x11-misc/xdotool ~arm64 x11-drivers/xf86-video-dummy ~arm64 "
+igual "/opt e serviços vão para o sistema instalado" \
+	"$(for f in opt/gsd etc/init.d/gsd-placa etc/init.d/gsd-tela etc/init.d/gsd-vigia; do [[ " $GSD_ARQUIVOS " == *" $f "* ]] && echo -n ok; done)" "okokokok"
+# placa falsa: decide sozinha e grava o xorg.conf.d do driver dummy
+for f in "$R"/sistema/opt/gsd/gsd-placa "$R"/sistema/opt/gsd/gsd-vigia; do [ -x "$f" ] && ok "executável $(basename "$f")" || falha "não executável: $f"; done
+grep -q 'Driver "dummy"' "$R/sistema/opt/gsd/gsd-placa" && ok "placa falsa usa o driver dummy" || falha "placa falsa sem driver dummy"
 [ -s "$T/pb/etc/portage/package.license/gsd" ] && ok "licença do firmware" || falha "licença do firmware"
 
 # --- tela SEM ESPAÇO ---

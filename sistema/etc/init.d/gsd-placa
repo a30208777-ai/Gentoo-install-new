@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+# Escolhe a placa de vídeo do X antes da tela gráfica ligar: a de verdade ou a falsa.
+
+description="GSD: placa de vídeo de verdade ou falsa (dummy)"
+
+depend() {
+	after udev udev-settle modules
+	before display-manager xdm
+}
+
+start() {
+	ebegin "Escolhendo a placa de vídeo"
+	/opt/gsd/gsd-placa decidir
+	eend $? && einfo "placa de vídeo: $(cat /run/gsd/placa 2>/dev/null)"
+}
