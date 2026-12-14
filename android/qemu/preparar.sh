@@ -17,8 +17,8 @@ docker run --name "$NOME" --security-opt seccomp=unconfined "$IMAGEM" bash -c '
 	set -e
 	# o espelho do Termux às vezes está no meio de uma sincronização: tenta de novo
 	for i in 1 2 3 4 5; do
-		apt-get update -q -o Acquire::Retries=3 2>&1 | tee /tmp/apt.log
-		grep -q "^E:" /tmp/apt.log || break
+		apt-get update -q -o Acquire::Retries=3 2>&1 | tee "$PREFIX/tmp/apt.log"
+		grep -q "^E:" "$PREFIX/tmp/apt.log" || break
 		echo "apt update falhou (tentativa $i); esperando o espelho..." >&2
 		[ "$i" = 5 ] && exit 1
 		sleep $((i * 20))
