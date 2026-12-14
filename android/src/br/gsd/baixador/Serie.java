@@ -29,16 +29,32 @@ final class Serie {
     private Serie() {
     }
 
+    /** Comando que responde "GSD-SESSAO=N": N sessões da área de trabalho (XFCE) abertas. */
+    static final String[] VER_SESSAO = {"", "gentoo", "echo GSD-SESSAO=$(pgrep -cx xfce4-session)", "exit"};
+
+    /** Quantas sessões da área de trabalho estão abertas (-1 = não deu para saber). */
+    static int sessoes(String saida) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("GSD-SESSAO=(\\d+)").matcher(saida);
+        return m.find() ? Integer.parseInt(m.group(1)) : -1;
+    }
+
     /** Digita as linhas na serial (Enter no fim de cada uma), com uma pausa entre elas. */
     static void digitar(String host, int porta, String[] linhas, long pausaMs) throws IOException {
+        executar(host, porta, linhas, pausaMs);
+    }
+
+    /** Igual a digitar, e devolve o que a máquina respondeu na serial enquanto isso. */
+    static String executar(String host, int porta, String[] linhas, long pausaMs) throws IOException {
+        final StringBuffer saida = new StringBuffer();
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress(host, porta), 5000);
             InputStream in = s.getInputStream();
             Thread dreno = new Thread(() -> { // lê a resposta (já fica no boot.log) para a serial não travar
                 byte[] b = new byte[4096];
                 try {
-                    while (in.read(b) >= 0) {
-                        // nada
+                    int n;
+                    while ((n = in.read(b)) >= 0) {
+                        if (saida.length() < 65536) saida.append(new String(b, 0, n, StandardCharsets.UTF_8));
                     }
                 } catch (IOException ignorado) {
                 }
@@ -57,5 +73,6 @@ final class Serie {
                 }
             }
         }
+        return saida.toString();
     }
 }

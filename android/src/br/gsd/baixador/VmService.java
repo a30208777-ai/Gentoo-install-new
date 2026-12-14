@@ -183,6 +183,7 @@ public class VmService extends Service {
         Process meu = processo;
         Thread t = new Thread(() -> {
             long loginEm = 0, comandosEm = 0;
+            boolean usuarioVisto = false;
             while (processo == meu && rodando()) {
                 dormir(5000);
                 Tela tl = tela;
@@ -192,6 +193,23 @@ public class VmService extends Service {
                     loginEm = System.currentTimeMillis();
                 }
                 long agora = System.currentTimeMillis();
+                // 10 s depois do login aparecer: se ninguém entrou na área de trabalho, escolhe o
+                // usuário digitando "gentoo" + Enter na tela. Confere antes pela serial, porque com a
+                // sessão já aberta o Enter cairia na janela "Instalar o Gentoo" (o OK apaga o disco)
+                if (loginEm != 0 && !usuarioVisto && agora - loginEm > 10_000) {
+                    usuarioVisto = true;
+                    try {
+                        int n = Serie.sessoes(Serie.executar("127.0.0.1", Maquina.PORTA_SERIE, Serie.VER_SESSAO, 4000));
+                        if (n == 0) {
+                            avisoEstado = "Escolhendo o usuário: digitando gentoo + Enter...";
+                            for (char ch : "gentoo".toCharArray()) tl.digitar(String.valueOf(ch));
+                            tl.digitar("\n");
+                        }
+                    } catch (IOException e) {
+                        // sem serial: não arrisca digitar às cegas
+                    }
+                    continue;
+                }
                 if (!normal && loginEm != 0 && comandosEm == 0 && agora - loginEm > 120_000) {
                     comandosEm = agora;
                     avisoEstado = "A área de trabalho não ligou sozinha: digitando os comandos que ligam...";

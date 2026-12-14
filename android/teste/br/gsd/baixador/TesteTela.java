@@ -70,6 +70,9 @@ public class TesteTela {
         ok(PonteTela.planejar(muitos, 1280, 800, 0, 0).size() == 1 && um[2] == 394, "muitos pedaços viram um");
         ok(PonteTela.planejar(new ArrayList<>(Arrays.<int[]>asList(new int[]{0, 0, 1280, 700})), 1280, 800, 0, 0).get(0)[3] == 800,
                 "quase tudo vira a tela inteira");
+        ok(Serie.sessoes("$ echo GSD-SESSAO=$(pgrep -cx xfce4-session)\r\nGSD-SESSAO=0\r\n") == 0
+                && Serie.sessoes("GSD-SESSAO=1") == 1 && Serie.sessoes("login: ") == -1,
+                "lê pela serial se a área de trabalho já está aberta (o eco do comando não conta)");
         byte[] inat = new byte[8 * 4 * 3];
         inat[(2 * 8 + 3) * 3] = inat[(2 * 8 + 3) * 3 + 1] = inat[(2 * 8 + 3) * 3 + 2] = (byte) 0xAA;
         inat[(2 * 8 + 5) * 3] = inat[(2 * 8 + 5) * 3 + 1] = inat[(2 * 8 + 5) * 3 + 2] = (byte) 0xAA;
