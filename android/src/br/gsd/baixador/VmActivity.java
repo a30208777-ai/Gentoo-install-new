@@ -77,15 +77,7 @@ public class VmActivity extends Activity {
     }
 
     static String tipo(String caminho) {
-        if (caminho.endsWith(".html")) return "text/html";
-        if (caminho.endsWith(".js")) return "text/javascript";
-        if (caminho.endsWith(".css")) return "text/css";
-        if (caminho.endsWith(".svg")) return "image/svg+xml";
-        if (caminho.endsWith(".png")) return "image/png";
-        if (caminho.endsWith(".json")) return "application/json";
-        if (caminho.endsWith(".ogg")) return "audio/ogg";
-        if (caminho.endsWith(".mp3")) return "audio/mpeg";
-        return "application/octet-stream";
+        return ServidorTela.tipo(caminho);
     }
 
     /** Se o QEMU parar sozinho (erro ou o Gentoo desligou), avisa e fecha a tela. */
