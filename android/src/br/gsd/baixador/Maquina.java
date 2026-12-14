@@ -27,6 +27,12 @@ public final class Maquina {
     }
 
     public static List<String> comando(File qemu, File firmware, File iso, File disco, long memMb, int cpus) {
+        return comando(qemu, firmware, iso, disco, memMb, cpus, null);
+    }
+
+    /** @param serial arquivo onde fica a saída de texto da máquina (firmware, GRUB, kernel), ou null */
+    public static List<String> comando(File qemu, File firmware, File iso, File disco, long memMb, int cpus,
+                                       File serial) {
         List<String> c = new ArrayList<>();
         c.add(qemu.getPath());
         c.add("-name");
@@ -75,6 +81,10 @@ public final class Maquina {
         // a tela vai para o app por VNC + websocket (noVNC), só no próprio celular
         c.add("-vnc");
         c.add(String.format(Locale.ROOT, "127.0.0.1:0,websocket=127.0.0.1:%d", PORTA_WEBSOCKET));
+        if (serial != null) { // o log de boot: dá para ver se está andando enquanto a tela não liga
+            c.add("-serial");
+            c.add("file:" + serial.getPath());
+        }
         c.add("-monitor");
         c.add("none");
         return c;

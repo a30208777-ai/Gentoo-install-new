@@ -123,6 +123,7 @@ public class MainActivity extends Activity {
         raiz.addView(ligar);
         raiz.addView(verTela);
         raiz.addView(desligarVm);
+        raiz.addView(botao("Ver o log da máquina (boot)", v -> verLogVm()));
 
         TextView tCs = texto("Codespace (GitHub): o Gentoo roda na nuvem do GitHub", 18);
         tCs.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1060,6 +1061,26 @@ public class MainActivity extends Activity {
                 .setMessage(msg)
                 .setPositiveButton("Apagar e criar", (d, w) -> ligarCodespace(true))
                 .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    /** Mostra o fim do log de boot (texto do firmware/GRUB/kernel) e do QEMU. */
+    private void verLogVm() {
+        String boot = Ativos.fimDoLog(VmService.serial(this), 4000).replaceAll("\\e\\[[0-9;?]*[A-Za-z]", "");
+        String qemu = Ativos.fimDoLog(VmService.log(this), 800);
+        TextView t = texto((boot.isEmpty() ? "(o boot ainda não escreveu nada)" : boot)
+                + (qemu.isEmpty() ? "" : "\n\n--- QEMU ---\n" + qemu), 11);
+        t.setTypeface(Typeface.MONOSPACE);
+        t.setTextIsSelectable(true);
+        t.setPadding(dp(12), dp(8), dp(12), dp(8));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(t);
+        sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
+        new AlertDialog.Builder(this)
+                .setTitle(VmService.rodando() ? "Log da máquina (ligada)" : "Log da máquina")
+                .setView(sv)
+                .setPositiveButton("Fechar", null)
+                .setNeutralButton("Atualizar", (d, w) -> verLogVm())
                 .show();
     }
 }

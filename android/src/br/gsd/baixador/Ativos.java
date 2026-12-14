@@ -76,8 +76,12 @@ final class Ativos {
 
     /** Últimas linhas do log do QEMU, para mostrar o erro. */
     static String fimDoLog(File log) {
+        return fimDoLog(log, 600);
+    }
+
+    static String fimDoLog(File log, int bytes) {
         try (RandomAccessFile f = new RandomAccessFile(log, "r")) {
-            long ini = Math.max(0, f.length() - 600);
+            long ini = Math.max(0, f.length() - bytes);
             f.seek(ini);
             byte[] b = new byte[(int) (f.length() - ini)];
             f.readFully(b);

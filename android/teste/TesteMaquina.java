@@ -30,6 +30,8 @@ public class TesteMaquina {
         ok(s.contains("-vnc 127.0.0.1:0,websocket=127.0.0.1:5700"), "tela só no próprio celular (websocket)");
         ok(!String.join(" ", Maquina.comando(new File("q"), new File("/fw/f"), null, new File("d"), 1024, 1)).contains("cdrom"),
                 "sem ISO: só o disco");
+        ok(String.join(" ", Maquina.comando(new File("q"), new File("/fw/f"), null, new File("d"), 1024, 1,
+                new File("/vm/boot.log"))).contains("-serial file:/vm/boot.log"), "log de boot em arquivo");
         ok(String.join(" ", Maquina.criarDisco(new File("img"), new File("d.qcow2"), 64)).equals("img create -f qcow2 d.qcow2 64G"),
                 "cria disco de 64 GB (cresce sob demanda)");
         ok(String.join(" ", Maquina.comprimir(new File("img"), new File("a"), new File("b"))).equals("img convert -c -O qcow2 a b"),

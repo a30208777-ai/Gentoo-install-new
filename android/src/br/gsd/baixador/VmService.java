@@ -52,6 +52,11 @@ public class VmService extends Service {
         return new File(pastaVm(c), "disco.qcow2");
     }
 
+    /** Saída de texto da máquina (firmware, GRUB, kernel do Gentoo). */
+    public static File serial(android.content.Context c) {
+        return new File(pastaVm(c), "boot.log");
+    }
+
     public static File log(android.content.Context c) {
         return new File(pastaVm(c), "qemu.log");
     }
@@ -103,7 +108,7 @@ public class VmService extends Service {
             File fw = Ativos.firmware(this);
             File disco = disco(this);
             if (!disco.exists()) executar(Maquina.criarDisco(qemuImg, disco, 64), libs);
-            List<String> cmd = Maquina.comando(qemu, fw, iso, disco, mem, cpus);
+            List<String> cmd = Maquina.comando(qemu, fw, iso, disco, mem, cpus, serial(this));
             ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true)
                     .redirectOutput(log(this));
             pb.environment().put("LD_LIBRARY_PATH", libs.getPath());
