@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Ferramentas
         run: sudo apt-get install -y -qq patchelf >/dev/null
-      - name: QEMU para Android (Termux, arm64) e noVNC
+      - name: QEMU para Android (Termux, arm64)
         run: bash android/qemu/preparar.sh "$RUNNER_TEMP/extras"
       - uses: actions/upload-artifact@v4
         with:

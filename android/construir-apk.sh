@@ -15,7 +15,7 @@ LAMBDA="$BT/core-lambda-stubs.jar"
 [ -f "$LAMBDA" ] || { echo "faltou $LAMBDA" >&2; exit 1; }
 echo "build-tools: $BT"
 echo "plataforma:  $JAR"
-# QEMU (jniLibs) e noVNC/firmware (assets), preparados por qemu/preparar.sh; opcionais
+# QEMU (jniLibs) e firmware (assets), preparados por qemu/preparar.sh; opcionais
 EXTRAS="${GSD_EXTRAS:-$A/build-qemu}"
 VCODE="${GSD_VERSAO_CODIGO:-1}"
 VNOME="${GSD_VERSAO_NOME:-1.0}"

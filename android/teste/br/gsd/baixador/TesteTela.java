@@ -17,6 +17,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.zip.Inflater;
 
+import org.json.JSONObject;
+
 /** Visualizador próprio do app (no lugar do noVNC): teclado, PNG, regiões e o caminho inteiro. */
 public class TesteTela {
     static int falhas = 0;
@@ -46,10 +48,10 @@ public class TesteTela {
         ok(us.get(":")[0].code == 0x27 && !us.containsKey("ç"), "layout US");
         ok(Teclado.keysym('a') == 0x61 && Teclado.keysym(0x20AC) == 0x010020AC, "keysym");
 
-        // --- PNG ---
-        byte[] rgbx = new byte[3 * 2 * 4];
-        for (int i = 0; i < 6; i++) { rgbx[i * 4] = 10; rgbx[i * 4 + 1] = 20; rgbx[i * 4 + 2] = 30; }
-        byte[] png = Png.codificar(3, 2, rgbx);
+        // --- PNG (RGB) e PPM do print do QEMU ---
+        byte[] rgb = new byte[3 * 2 * 3];
+        for (int i = 0; i < 6; i++) { rgb[i * 3] = 10; rgb[i * 3 + 1] = 20; rgb[i * 3 + 2] = 30; }
+        byte[] png = Png.codificar(3, 2, rgb);
         int idat = 0;
         for (int i = 0; i < png.length - 4; i++) if (png[i] == 'I' && png[i + 1] == 'D' && png[i + 2] == 'A' && png[i + 3] == 'T') idat = i;
         int n = ByteBuffer.wrap(png, idat - 4, 4).getInt();
@@ -68,24 +70,24 @@ public class TesteTela {
         ok(PonteTela.planejar(muitos, 1280, 800, 0, 0).size() == 1 && um[2] == 394, "muitos pedaços viram um");
         ok(PonteTela.planejar(new ArrayList<>(Arrays.<int[]>asList(new int[]{0, 0, 1280, 700})), 1280, 800, 0, 0).get(0)[3] == 800,
                 "quase tudo vira a tela inteira");
+        byte[][] pp0 = Tela.ppm("P6\n# x\n2 1\n255\n\u0001\u0002\u0003\u0004\u0005\u0006".getBytes(StandardCharsets.ISO_8859_1));
+        ok(pp0[0][1] == 2 && pp0[0][3] == 1 && pp0[1][3] == 4 && pp0[1].length == 6, "lê o PPM do print (com comentário)");
+        List<int[]> faixa = Tela.juntarLinhas(new ArrayList<>(Arrays.asList(new int[]{0, 0, 32, 32}, new int[]{32, 0, 32, 32},
+                new int[]{96, 0, 32, 32})));
+        ok(faixa.size() == 2 && faixa.get(0)[2] == 64, "blocos vizinhos viram um retângulo");
         ok(PonteTela.aceitarChave("dGhlIHNhbXBsZSBub25jZQ==").equals("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), "chave do WebSocket (RFC 6455)");
 
-        // --- o caminho inteiro: VNC falso -> visualizador -> página/WebSocket -> toque/teclado ---
-        int pv;
-        try (ServerSocket s = new ServerSocket(0)) { pv = s.getLocalPort(); }
-        File recebido = File.createTempFile("vnc", ".bin");
-        Process falso = new ProcessBuilder("python3", a[0], String.valueOf(pv), recebido.getPath()).inheritIO().start();
-        TelaVnc tela = new TelaVnc("br");
-        tela.conectar("127.0.0.1", pv, 10_000);
-        Thread leitor = new Thread(tela::rodar);
-        leitor.setDaemon(true);
-        leitor.start();
+        // --- o caminho inteiro: QMP falso -> print pelo FIFO -> página/WebSocket -> toque/teclado ---
+        File pasta = Files.createTempDirectory("tela").toFile();
+        File rec = new File(pasta, "eventos.txt");
+        Object[] r1 = ligar(a[0], rec, "255", "0", "0", pasta, "rec.ppm");
+        Tela tela = (Tela) r1[0];
+        Process falso = (Process) r1[1];
+        ok(tela.quadro >= 1 && tela.largura == 4 && tela.altura == 2 && (tela.fb[0] & 0xFF) == 255 && tela.fb[1] == 0,
+                "recebe o print do QEMU pelo FIFO (sem VNC)");
         PonteTela ponte = new PonteTela(tela, "<html>pagina</html>".getBytes(StandardCharsets.UTF_8), 0);
         ponte.iniciar();
         int pp = ponte.portaReal();
-        long ate = System.currentTimeMillis() + 5000;
-        while (tela.quadro < 1 && System.currentTimeMillis() < ate) Thread.sleep(50);
-        ok(tela.quadro >= 1 && tela.largura == 4 && tela.ext && (tela.fb[0] & 0xFF) == 255, "recebe a tela do VNC");
 
         HttpURLConnection h = (HttpURLConnection) new URL("http://127.0.0.1:" + pp + "/").openConnection();
         ok(h.getResponseCode() == 200 && new String(ServidorBytes.ler(h.getInputStream()), StandardCharsets.UTF_8).contains("pagina"),
@@ -93,13 +95,7 @@ public class TesteTela {
 
         Socket ws = new Socket("127.0.0.1", pp);
         OutputStream o = ws.getOutputStream();
-        o.write(("GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-        DataInputStream d = new DataInputStream(ws.getInputStream());
-        ByteArrayOutputStream resp = new ByteArrayOutputStream();
-        while (!resp.toString("ISO-8859-1").endsWith("\r\n\r\n")) resp.write(d.readUnsignedByte());
-        ok(resp.toString("ISO-8859-1").startsWith("HTTP/1.1 101") && resp.toString("ISO-8859-1").contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
-                "aceita o WebSocket");
+        DataInputStream d = abrirWs(ws, "/ws");
         byte[] msg = lerWs(d);
         ByteBuffer cab = ByteBuffer.wrap(msg);
         ok(cab.get() == 1 && cab.get() == 1 && cab.getShort() == 0 && cab.getShort() == 0 && cab.getShort() == 4
@@ -108,7 +104,94 @@ public class TesteTela {
         msg = lerWs(d);
         ok(msg[0] == 3 && System.currentTimeMillis() - t0 > 500, "parado: tique em ~1 s (nunca 0 fps)");
 
-        byte[] json = "[{\"t\":\"ponteiro\",\"x\":2,\"y\":1,\"b\":1},{\"t\":\"texto\",\"v\":\":\"}]".getBytes(StandardCharsets.UTF_8);
+        mandarWs(o, "[{\"t\":\"ponteiro\",\"x\":3,\"y\":1,\"b\":1},{\"t\":\"texto\",\"v\":\":\"}]");
+        Thread.sleep(800);
+        String ev = new String(Files.readAllBytes(rec.toPath()), StandardCharsets.UTF_8);
+        ok(ev.contains("{\"data\": {\"axis\": \"x\", \"value\": 32767}, \"type\": \"abs\"}")
+                && ev.contains("{\"data\": {\"button\": \"left\", \"down\": true}, \"type\": \"btn\"}"), "toque chega no QMP");
+        int shift = ev.indexOf("\"data\": 42"), ponto = ev.indexOf("\"data\": 53");
+        ok(shift >= 0 && ponto > shift, "':' vira Shift + tecla do ; (ABNT2)");
+        ws.close();
+        ponte.parar();
+
+        // --- versão normal (/opt) + troca para a recuperação ---
+        File optEv = new File(pasta, "opt.txt");
+        Object[] r2 = ligar(a[0], optEv, "0", "255", "0", pasta, "opt.ppm");
+        Tela telaOpt = (Tela) r2[0];
+        PonteTela opt = new PonteTela(telaOpt, "<html>opt</html>".getBytes(StandardCharsets.UTF_8), 0); // faz o papel do /opt/gsd
+        opt.iniciar();
+        Vigia vigia = new Vigia(opt.portaReal());
+        vigia.checar();
+        PonteTela ponte2 = new PonteTela(tela, "<html>pagina</html>".getBytes(StandardCharsets.UTF_8), 0, vigia);
+        ponte2.iniciar();
+        int p2 = ponte2.portaReal();
+        JSONObject e = getJson("http://127.0.0.1:" + p2 + "/estado");
+        ok("normal".equals(e.getString("modo")) && "g".equals(e.getString("fonte")), "/opt respondendo: versão normal");
+        JSONObject eg = getJson("http://127.0.0.1:" + p2 + "/g/estado");
+        ok(eg.getInt("largura") == 4 && !eg.has("modo"), "/g/estado vem do /opt");
+        Socket ws2 = new Socket("127.0.0.1", p2);
+        DataInputStream d2 = abrirWs(ws2, "/g/ws");
+        byte[] m2 = lerWs(d2);
+        ok(m2[0] == 1 && (m2[18] & 0xFF) == 0x89, "WebSocket do /opt passa pelo repasse /g/ws");
+        mandarWs(ws2.getOutputStream(), "[{\"t\":\"ponteiro\",\"x\":1,\"y\":1,\"b\":4}]");
+        Thread.sleep(800);
+        ok(new String(Files.readAllBytes(optEv.toPath()), StandardCharsets.UTF_8).contains("\"right\""),
+                "toque pelo /g/ws chega no /opt (e não na recuperação)");
+        ws2.close();
+        opt.parar();
+        telaOpt.fechar();
+        ((Process) r2[1]).destroy();
+        for (int i = 0; i < Vigia.FALHAS_PARA_TROCAR; i++) vigia.checar();
+        e = getJson("http://127.0.0.1:" + p2 + "/estado");
+        ok("recuperacao".equals(e.getString("modo")) && e.getString("fonte").isEmpty()
+                && e.getString("aviso").contains("versão de recuperação") && e.getInt("aviso_id") == 1,
+                "/opt caiu: troca para a recuperação e explica");
+        vigia.registrar(true);
+        ok("normal".equals(vigia.modo) && vigia.avisoId == 2, "/opt voltou: volta para a normal");
+        ponte2.parar();
+        tela.fechar();
+        falso.destroy();
+
+        System.out.println(falhas == 0 ? "TODOS OS TESTES PASSARAM" : falhas + " FALHA(S)");
+        System.exit(falhas == 0 ? 0 : 1);
+    }
+
+    /** Liga um QMP falso de uma cor e uma Tela ligada nele (print pelo FIFO). */
+    static Object[] ligar(String script, File eventos, String r, String g, String b, File pasta, String nome) throws Exception {
+        int porta;
+        try (ServerSocket s = new ServerSocket(0)) { porta = s.getLocalPort(); }
+        Process p = new ProcessBuilder("python3", script, String.valueOf(porta), eventos.getPath(), r, g, b).inheritIO().start();
+        File cano = new File(pasta, nome);
+        boolean fifo = new ProcessBuilder("mkfifo", cano.getPath()).start().waitFor() == 0;
+        Tela t = new Tela("br", cano, fifo);
+        t.conectar("127.0.0.1", porta, 10_000);
+        Thread th = new Thread(t::rodar);
+        th.setDaemon(true);
+        th.start();
+        long ate = System.currentTimeMillis() + 5000;
+        while (t.quadro < 1 && System.currentTimeMillis() < ate) Thread.sleep(50);
+        return new Object[]{t, p};
+    }
+
+    static JSONObject getJson(String url) throws Exception {
+        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+        return new JSONObject(new String(ServidorBytes.ler(h.getInputStream()), StandardCharsets.UTF_8));
+    }
+
+    static DataInputStream abrirWs(Socket ws, String caminho) throws Exception {
+        OutputStream o = ws.getOutputStream();
+        o.write(("GET " + caminho + " HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        DataInputStream d = new DataInputStream(ws.getInputStream());
+        ByteArrayOutputStream resp = new ByteArrayOutputStream();
+        while (!resp.toString("ISO-8859-1").endsWith("\r\n\r\n")) resp.write(d.readUnsignedByte());
+        ok(resp.toString("ISO-8859-1").startsWith("HTTP/1.1 101") && resp.toString("ISO-8859-1").contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
+                "aceita o WebSocket " + caminho);
+        return d;
+    }
+
+    static void mandarWs(OutputStream o, String texto) throws Exception {
+        byte[] json = texto.getBytes(StandardCharsets.UTF_8);
         byte[] masc = {1, 2, 3, 4};
         ByteArrayOutputStream q = new ByteArrayOutputStream();
         q.write(0x81);
@@ -117,19 +200,6 @@ public class TesteTela {
         for (int i = 0; i < json.length; i++) q.write(json[i] ^ masc[i % 4]);
         o.write(q.toByteArray());
         o.flush();
-        Thread.sleep(800);
-        byte[] r = Files.readAllBytes(recebido.toPath());
-        ok(contem(r, new byte[]{5, 1, 0, 2, 0, 1}), "toque chega no VNC");
-        ok(contem(r, ByteBuffer.allocate(12).put((byte) 255).put((byte) 0).putShort((short) 1).putInt(0xFFE1).putInt(0x2A).array())
-                && contem(r, ByteBuffer.allocate(12).put((byte) 255).put((byte) 0).putShort((short) 1).putInt(':').putInt(0x35).array()),
-                "':' vira Shift + tecla do ; (ABNT2)");
-        ws.close();
-        ponte.parar();
-        tela.fechar();
-        falso.destroy();
-
-        System.out.println(falhas == 0 ? "TODOS OS TESTES PASSARAM" : falhas + " FALHA(S)");
-        System.exit(falhas == 0 ? 0 : 1);
     }
 
     static byte[] lerWs(DataInputStream d) throws Exception {

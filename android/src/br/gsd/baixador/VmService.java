@@ -24,7 +24,8 @@ public class VmService extends Service {
     static final int NOTIF = 7;
 
     private static volatile Process processo;
-    private TelaVnc tela;      // cliente VNC próprio (no lugar do noVNC)
+    private Tela tela;         // print da tela pelo QMP do QEMU (versão de recuperação; sem VNC)
+    private Vigia vigia;       // vigia a versão normal (/opt/gsd dentro do Gentoo)
     private PonteTela ponte;   // a tela no app e no Chrome: http://127.0.0.1:8090/
     private static volatile String ultimoErro = "";
 
@@ -126,17 +127,32 @@ public class VmService extends Service {
         } finally {
             if (ponte != null) ponte.parar();
             if (tela != null) tela.fechar();
+            if (vigia != null) vigia.ligado = false;
             processo = null;
             stopForeground(true);
             stopSelf();
         }
     }
 
-    /** Conecta o visualizador próprio no VNC do QEMU e abre a página em 127.0.0.1:8090. */
+    /** Liga a tela (print do QEMU + /opt do Gentoo) e abre a página em 127.0.0.1:8090. */
     private void ligarTela() {
-        tela = new TelaVnc("br"); // o Gentoo do GSD usa ABNT2
+        // o print vem por um FIFO (cano na memória): nada é gravado no armazenamento a cada quadro
+        File cano = new File(getCacheDir(), "tela.ppm");
+        boolean fifo;
+        try {
+            if (cano.exists() && !cano.delete()) throw new IOException("não apaguei o cano antigo");
+            android.system.Os.mkfifo(cano.getPath(), 0600);
+            fifo = true;
+        } catch (IOException | android.system.ErrnoException e) {
+            fifo = false; // sem FIFO: arquivo comum (funciona, só grava mais)
+        }
+        tela = new Tela("br", cano, fifo); // o Gentoo do GSD usa ABNT2
+        vigia = new Vigia(Maquina.PORTA_OPT);
+        Thread v = new Thread(vigia::rodar, "vigia");
+        v.setDaemon(true);
+        v.start();
         try (java.io.InputStream in = getAssets().open("tela/index.html")) {
-            ponte = new PonteTela(tela, ServidorBytes.ler(in), PonteTela.PORTA);
+            ponte = new PonteTela(tela, ServidorBytes.ler(in), PonteTela.PORTA, vigia);
             ponte.iniciar();
         } catch (IOException e) {
             ultimoErro = "Não consegui abrir a tela: " + e.getMessage();
@@ -144,12 +160,12 @@ public class VmService extends Service {
         }
         Thread t = new Thread(() -> {
             try {
-                tela.conectar("127.0.0.1", 5900, 60_000); // o QEMU demora um pouco para abrir o VNC
+                tela.conectar("127.0.0.1", Maquina.PORTA_QMP, 60_000); // o QEMU demora um pouco para abrir o QMP
                 tela.rodar();
             } catch (IOException e) {
                 if (rodando()) ultimoErro = "A tela não conectou no QEMU: " + e.getMessage();
             }
-        }, "tela-vnc");
+        }, "tela-qmp");
         t.setDaemon(true);
         t.start();
     }

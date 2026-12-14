@@ -13,11 +13,11 @@ final class ClienteTela {
     final List<int[]> dano = new ArrayList<>();
     volatile boolean tudo = true;     // a primeira mensagem é a tela inteira
     volatile boolean fechado;
-    private final TelaVnc tela;
+    private final Tela tela;
     private final OutputStream out;
     private long ultimoInteiro;
 
-    ClienteTela(TelaVnc tela, OutputStream out) {
+    ClienteTela(Tela tela, OutputStream out) {
         this.tela = tela;
         this.out = out;
     }

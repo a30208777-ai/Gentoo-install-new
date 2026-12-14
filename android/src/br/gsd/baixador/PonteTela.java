@@ -24,11 +24,15 @@ import org.json.JSONArray;
 import org.json.JSONException;
 
 /**
- * Visualizador próprio do Gentoo Sob Demanda (no lugar do noVNC), o mesmo do start.py:
+ * Visualizador próprio do Gentoo Sob Demanda (sem VNC), o mesmo do start.py:
  * servidor só em 127.0.0.1 que entrega a página e, por WebSocket, empurra sem o site pedir
  * só as regiões da tela que mudaram (a do último toque primeiro), um "tique" a cada 1 s parado
  * (nunca 0 fps) e a tela inteira a cada 10 s. Toque e teclado voltam pelo mesmo WebSocket.
  * Abre no app (WebView) e no Chrome: http://127.0.0.1:8090/
+ *
+ * Duas versões da tela: a NORMAL vem do /opt/gsd dentro do Gentoo (print do X, com a placa de
+ * vídeo de verdade ou a falsa), repassada em /g/...; a de RECUPERAÇÃO é o print do próprio QEMU
+ * (Tela, pelo QMP). O Vigia troca na hora quando a normal cai e a página mostra o porquê.
  */
 final class PonteTela {
 
@@ -36,15 +40,21 @@ final class PonteTela {
     static final long TICK_MS = 1000;
     static final long INTEIRO_MS = 10_000;
 
-    private final TelaVnc tela;
+    private final Tela tela;
     private final byte[] pagina;
     private final int porta;
+    final Vigia vigia;            // null: sem versão normal (só o print do QEMU)
     private ServerSocket servidor;
 
-    PonteTela(TelaVnc tela, byte[] pagina, int porta) {
+    PonteTela(Tela tela, byte[] pagina, int porta) {
+        this(tela, pagina, porta, null);
+    }
+
+    PonteTela(Tela tela, byte[] pagina, int porta, Vigia vigia) {
         this.tela = tela;
         this.pagina = pagina;
         this.porta = porta;
+        this.vigia = vigia;
     }
 
     static String url() {
@@ -126,6 +136,10 @@ final class PonteTela {
                 consulta = caminho.substring(q + 1);
                 caminho = caminho.substring(0, q);
             }
+            if (vigia != null && caminho.startsWith("/g/")) {
+                repassar(c, in, out, metodo, p[1].substring(2), cab);
+                return;
+            }
             if ("GET".equals(metodo) && "/ws".equals(caminho)) {
                 websocket(c, in, out, cab);
                 return;
@@ -139,8 +153,9 @@ final class PonteTela {
                     String j;
                     synchronized (tela.trava) {
                         j = "{\"quadro\":" + tela.quadro + ",\"largura\":" + tela.largura + ",\"altura\":"
-                                + tela.altura + ",\"vivo\":" + tela.vivo + "}";
+                                + tela.altura + ",\"vivo\":" + tela.vivo;
                     }
+                    j += (vigia != null ? "," + vigia.estadoJson() : "") + "}";
                     responder(out, 200, "application/json", j.getBytes(StandardCharsets.UTF_8), null);
                 } else if ("POST".equals(metodo) && "/entrada".equals(caminho)) {
                     int n = Integer.parseInt(cab.getOrDefault("content-length", "0"));
@@ -157,6 +172,57 @@ final class PonteTela {
         } catch (IOException | RuntimeException e) {
             try {
                 c.close();
+            } catch (IOException ignorado) {
+                // já fechado
+            }
+        }
+    }
+
+    /** /g/... vai para o /opt dentro do Gentoo (HTTP e WebSocket), pela porta que o QEMU repassa. */
+    private void repassar(Socket c, InputStream in, OutputStream out, String metodo, String caminho,
+                          Map<String, String> cab) throws IOException {
+        Socket alvo = new Socket();
+        try {
+            alvo.connect(new java.net.InetSocketAddress("127.0.0.1", vigia.porta), 5000);
+        } catch (IOException e) {
+            responder(out, 502, "text/plain", "o /opt nao responde".getBytes(StandardCharsets.UTF_8), null);
+            c.close();
+            alvo.close();
+            return;
+        }
+        alvo.setTcpNoDelay(true);
+        boolean upgrade = cab.getOrDefault("upgrade", "").toLowerCase(java.util.Locale.ROOT).contains("websocket");
+        StringBuilder s = new StringBuilder(metodo).append(' ').append(caminho.isEmpty() ? "/" : caminho).append(" HTTP/1.1\r\n");
+        for (Map.Entry<String, String> e : cab.entrySet()) {
+            if (!e.getKey().equals("host") && !e.getKey().equals("connection")) {
+                s.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
+            }
+        }
+        s.append("Host: 127.0.0.1:8090\r\nConnection: ").append(upgrade ? "Upgrade" : "close").append("\r\n\r\n");
+        OutputStream ao = alvo.getOutputStream();
+        ao.write(s.toString().getBytes(StandardCharsets.ISO_8859_1));
+        ao.flush();
+        Thread ida = new Thread(() -> copiar(in, ao, alvo), "repasse-ida"); // corpo do POST e mensagens do WebSocket
+        ida.setDaemon(true);
+        ida.start();
+        copiar(alvo.getInputStream(), out, c);
+        alvo.close();
+        c.close();
+    }
+
+    private static void copiar(InputStream de, OutputStream para, Socket fechar) {
+        byte[] b = new byte[1 << 16];
+        try {
+            int n;
+            while ((n = de.read(b)) > 0) {
+                para.write(b, 0, n);
+                para.flush();
+            }
+        } catch (IOException e) {
+            // um dos lados fechou
+        } finally {
+            try {
+                fechar.shutdownOutput();
             } catch (IOException ignorado) {
                 // já fechado
             }
@@ -206,7 +272,8 @@ final class PonteTela {
     }
 
     private static void responder(OutputStream out, int codigo, String tipo, byte[] dados, String extra) throws IOException {
-        String status = codigo == 200 ? "OK" : codigo == 204 ? "No Content" : codigo == 404 ? "Not Found" : "Erro";
+        String status = codigo == 200 ? "OK" : codigo == 204 ? "No Content" : codigo == 404 ? "Not Found"
+                : codigo == 502 ? "Bad Gateway" : "Erro";
         String c = "HTTP/1.1 " + codigo + " " + status + "\r\nContent-Type: " + tipo + "\r\nContent-Length: "
                 + dados.length + "\r\nCache-Control: no-store\r\nConnection: close\r\n" + (extra == null ? "" : extra) + "\r\n";
         out.write(c.getBytes(StandardCharsets.ISO_8859_1));

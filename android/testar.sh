@@ -16,13 +16,13 @@ if [ ! -f "$J" ]; then
 fi
 S="$A/src/br/gsd/baixador"
 javac -nowarn -encoding UTF-8 -cp "$J" -d "$T" "$S/Escolha.java" "$S/Maquina.java" "$S/NuvemCliente.java" \
-	"$S/GitHubCliente.java" "$S/Teclado.java" "$S/Png.java" "$S/TelaVnc.java" "$S/ClienteTela.java" \
+	"$S/GitHubCliente.java" "$S/Teclado.java" "$S/Png.java" "$S/Tela.java" "$S/Vigia.java" "$S/ClienteTela.java" \
 	"$S/PonteTela.java" "$S/ServidorBytes.java" "$A/teste/TesteEscolha.java" "$A/teste/TesteMaquina.java" "$A/teste/TesteNuvem.java" \
 	"$A/teste/br/gsd/baixador/TesteGitHub.java" "$A/teste/br/gsd/baixador/TesteTela.java"
 JV=(java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$J:$T")
 "${JV[@]}" TesteEscolha
 "${JV[@]}" TesteMaquina
-"${JV[@]}" br.gsd.baixador.TesteTela "$A/teste/vnc_falso.py"
+"${JV[@]}" br.gsd.baixador.TesteTela "$A/teste/qmp_falso.py"
 
 # GitHub falso (device flow + Codespaces)
 python3 "$A/teste/github_falso.py" 8766 >"$T/gh.log" 2>&1 &

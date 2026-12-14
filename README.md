@@ -57,9 +57,18 @@ O workflow `publicar.yml` publica a release e o APK.
 
 ## Rodar a ISO com o start.py (Termux ou PC)
 
-`start.py` liga a ISO no QEMU, pega cada frame da máquina (protocolo VNC, direto do QEMU) e
-mostra no navegador do celular, com **toque** (vira mouse) e **teclado do Android**. Só usa a
-biblioteca padrão do Python.
+`start.py` liga a ISO no QEMU e mostra a tela no navegador do celular, com **toque** (vira mouse)
+e **teclado do Android**. Sem VNC: a tela tem duas versões, e a troca entre elas é automática.
+
+- **Normal**: o `/opt/gsd` dentro do Gentoo tira print da tela do X (da placa de vídeo de verdade
+  ou de uma **placa de vídeo falsa**, o driver `dummy`, se a máquina não mostrar imagem) e manda
+  para a página/TV/APK. O driver da placa falsa é travado na versão instalada (nunca atualiza).
+- **Recuperação**: o próprio QEMU tira o print (QMP `screendump`). Se o `/opt` parar de
+  responder, a página troca na hora e mostra o que aconteceu; dentro do Gentoo, os apps que
+  estavam pesando no processador são pausados e continuam quando o `/opt` volta.
+
+No boot, o GRUB tem um menu gráfico (↑ ↓ e Enter): Normal, Recuperação (placa de vídeo falsa)
+e Modo texto. Só usa a biblioteca padrão do Python.
 
 ```sh
 pkg install python qemu-system-aarch64-headless qemu-utils   # Termux

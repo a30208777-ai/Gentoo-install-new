@@ -4,24 +4,18 @@ import java.io.ByteArrayOutputStream;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 
-/** PNG RGB a partir de pixels R,G,B,X (só java.util.zip: roda no Android e nos testes). */
+/** PNG RGB a partir de pixels R,G,B (só java.util.zip: roda no Android e nos testes). */
 final class Png {
 
     private Png() {
     }
 
-    static byte[] codificar(int largura, int altura, byte[] rgbx) {
+    static byte[] codificar(int largura, int altura, byte[] rgb) {
         int linha = largura * 3;
         byte[] cru = new byte[(linha + 1) * altura];
-        int o = 0, i = 0;
         for (int y = 0; y < altura; y++) {
-            cru[o++] = 0; // filtro "nenhum"
-            for (int x = 0; x < largura; x++) {
-                cru[o++] = rgbx[i];
-                cru[o++] = rgbx[i + 1];
-                cru[o++] = rgbx[i + 2];
-                i += 4;
-            }
+            cru[y * (linha + 1)] = 0; // filtro "nenhum"
+            System.arraycopy(rgb, y * linha, cru, y * (linha + 1) + 1, linha);
         }
         Deflater d = new Deflater(1); // rápido: a tela muda o tempo todo
         d.setInput(cru);

@@ -27,7 +27,10 @@ public class TesteMaquina {
         ok(s.contains("-bios /fw/edk2-aarch64-code.fd") && s.contains("-L /fw"), "firmware UEFI");
         ok(s.contains("file=/d/gsd-arm64.iso") && s.contains("scsi-cd,drive=cd,bootindex=1"), "ISO como CD");
         ok(s.contains("file=/vm/disco.qcow2") && s.contains("bootindex=0"), "disco do usuário primeiro");
-        ok(s.contains("-vnc 127.0.0.1:0") && !s.contains("websocket"), "VNC só no próprio celular (porta 5900)");
+        ok(!s.contains("-vnc") && s.contains("-display none") && s.contains("-qmp tcp:127.0.0.1:4444,server=on,wait=off"),
+                "sem VNC: print e toque pelo QMP, só no próprio celular");
+        ok(s.contains("-device ramfb") && !s.contains("virtio-gpu"), "ramfb: a tela já liga no firmware e no GRUB");
+        ok(s.contains("hostfwd=tcp:127.0.0.1:8091-:8090"), "a porta do /opt (8090 do Gentoo) só no próprio celular");
         ok(!String.join(" ", Maquina.comando(new File("q"), new File("/fw/f"), null, new File("d"), 1024, 1)).contains("cdrom"),
                 "sem ISO: só o disco");
         ok(String.join(" ", Maquina.comando(new File("q"), new File("/fw/f"), null, new File("d"), 1024, 1,

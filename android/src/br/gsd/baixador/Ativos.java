@@ -11,7 +11,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
 
-/** Arquivos que vêm dentro do APK (firmware UEFI, noVNC). */
+/** Arquivos que vêm dentro do APK (firmware UEFI). */
 final class Ativos {
 
     private Ativos() {
@@ -30,7 +30,7 @@ final class Ativos {
         }
         File marca = new File(pasta, ".versao-" + versao);
         if (!marca.exists()) {
-            copiarPasta(c.getAssets(), "qemu", pasta); // firmware UEFI + keymaps/ (teclado da tela VNC)
+            copiarPasta(c.getAssets(), "qemu", pasta); // firmware UEFI (+ keymaps/, que o QEMU procura ao ligar)
             //noinspection ResultOfMethodCallIgnored
             marca.createNewFile();
         }

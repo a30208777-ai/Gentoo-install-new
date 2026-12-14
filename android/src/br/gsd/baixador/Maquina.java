@@ -9,6 +9,10 @@ import java.util.Locale;
 public final class Maquina {
 
     public static final long MB = 1024L * 1024;
+    /** QMP do QEMU (só no celular): print da tela e toque/teclado, sem VNC. */
+    public static final int PORTA_QMP = 4444;
+    /** Porta do celular que o QEMU repassa para a 8090 do Gentoo (o /opt/gsd, a versão normal). */
+    public static final int PORTA_OPT = 8091;
 
     private Maquina() {
     }
@@ -50,9 +54,11 @@ public final class Maquina {
         c.add(memMb + "M");
         c.add("-bios");
         c.add(firmware.getPath());
-        // tela, teclado e mouse (tablet = mouse absoluto, funciona bem no toque)
+        // tela, teclado e mouse (tablet = mouse absoluto, funciona bem no toque).
+        // ramfb: a tela já funciona no firmware, no GRUB e no boot ("Display output is not active"
+        // era a virtio-gpu, que só liga quando o driver do Linux carrega)
         c.add("-device");
-        c.add("virtio-gpu-pci");
+        c.add("ramfb");
         c.add("-device");
         c.add("qemu-xhci");
         c.add("-device");
@@ -72,14 +78,16 @@ public final class Maquina {
             c.add("-device");
             c.add("scsi-cd,drive=cd,bootindex=1");
         }
-        // internet (NAT do próprio QEMU)
+        // internet (NAT do próprio QEMU) + a porta do /opt/gsd (versão normal da tela), só no celular
         c.add("-netdev");
-        c.add("user,id=rede");
+        c.add("user,id=rede,hostfwd=tcp:127.0.0.1:" + PORTA_OPT + "-:8090");
         c.add("-device");
         c.add("virtio-net-pci,netdev=rede");
-        // a tela vai para o app por VNC, só no próprio celular
-        c.add("-vnc");
-        c.add("127.0.0.1:0"); // porta 5900; o visualizador próprio do app conecta aqui
+        // sem VNC: o app pede o print da tela ao próprio QEMU (QMP), só no celular
+        c.add("-display");
+        c.add("none");
+        c.add("-qmp");
+        c.add("tcp:127.0.0.1:" + PORTA_QMP + ",server=on,wait=off");
         if (serial != null) { // o log de boot: dá para ver se está andando enquanto a tela não liga
             c.add("-serial");
             c.add("file:" + serial.getPath());
