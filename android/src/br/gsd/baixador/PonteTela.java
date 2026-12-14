@@ -3,6 +3,7 @@ package br.gsd.baixador;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -22,6 +23,7 @@ import java.util.Map;
 
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * Visualizador próprio do Gentoo Sob Demanda (sem VNC), o mesmo do start.py:
@@ -48,6 +50,36 @@ final class PonteTela {
 
     PonteTela(Tela tela, byte[] pagina, int porta) {
         this(tela, pagina, porta, null);
+    }
+
+    /** A serial da máquina (boot.log): a página mostra a tela de carregamento com ela. */
+    volatile File serial;
+    /** Aviso do app sobre o boot (ex.: "Continuando da inicialização salva"). */
+    volatile java.util.concurrent.Callable<String> avisoBoot;
+
+    /** {"ativo", "pronto", "log" (fim da serial), "aviso"} para a tela de carregamento. */
+    String boot() {
+        File f = serial;
+        String log = "";
+        if (f != null) {
+            try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+                long ini = Math.max(0, r.length() - 48 * 1024);
+                r.seek(ini);
+                byte[] b = new byte[(int) (r.length() - ini)];
+                r.readFully(b);
+                log = new String(b, StandardCharsets.UTF_8);
+            } catch (IOException ignorado) {
+                // ainda não existe
+            }
+        }
+        String aviso = "";
+        try {
+            if (avisoBoot != null) aviso = String.valueOf(avisoBoot.call());
+        } catch (Exception ignorado) {
+        }
+        boolean pronto = vigia != null && "normal".equals(vigia.modo);
+        return "{\"ativo\":" + (f != null) + ",\"pronto\":" + pronto + ",\"aviso\":" + JSONObject.quote(aviso)
+                + ",\"log\":" + JSONObject.quote(log) + "}";
     }
 
     PonteTela(Tela tela, byte[] pagina, int porta, Vigia vigia) {
@@ -157,6 +189,8 @@ final class PonteTela {
                     }
                     j += (vigia != null ? "," + vigia.estadoJson(tela.placaAtiva) : "") + "}";
                     responder(out, 200, "application/json", j.getBytes(StandardCharsets.UTF_8), null);
+                } else if ("GET".equals(metodo) && "/boot".equals(caminho)) {
+                    responder(out, 200, "application/json", boot().getBytes(StandardCharsets.UTF_8), null);
                 } else if ("POST".equals(metodo) && "/entrada".equals(caminho)) {
                     int n = Integer.parseInt(cab.getOrDefault("content-length", "0"));
                     byte[] corpo = new byte[n];

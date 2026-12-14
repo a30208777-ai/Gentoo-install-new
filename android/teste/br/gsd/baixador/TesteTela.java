@@ -101,6 +101,14 @@ public class TesteTela {
         PonteTela ponte = new PonteTela(tela, "<html>pagina</html>".getBytes(StandardCharsets.UTF_8), 0);
         ponte.iniciar();
         int pp = ponte.portaReal();
+        ok(!getJson("http://127.0.0.1:" + pp + "/boot").getBoolean("ativo"), "sem serial: sem tela de carregamento");
+        File serialBoot = new File(pasta, "boot.log");
+        java.nio.file.Files.write(serialBoot.toPath(), " * Starting dbus ...\r\n [ !! ]\r\n".getBytes(StandardCharsets.UTF_8));
+        ponte.serial = serialBoot;
+        ponte.avisoBoot = () -> "Continuando da inicialização salva";
+        JSONObject bt = getJson("http://127.0.0.1:" + pp + "/boot");
+        ok(bt.getBoolean("ativo") && bt.getString("log").contains("[ !! ]") && !bt.getBoolean("pronto")
+                && bt.getString("aviso").startsWith("Continuando"), "/boot: o log da serial para a tela de carregamento");
 
         HttpURLConnection h = (HttpURLConnection) new URL("http://127.0.0.1:" + pp + "/").openConnection();
         ok(h.getResponseCode() == 200 && new String(ServidorBytes.ler(h.getInputStream()), StandardCharsets.UTF_8).contains("pagina"),

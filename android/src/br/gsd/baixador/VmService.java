@@ -268,6 +268,8 @@ public class VmService extends Service {
         v.start();
         try (java.io.InputStream in = getAssets().open("tela/index.html")) {
             ponte = new PonteTela(tela, ServidorBytes.ler(in), PonteTela.PORTA, vigia);
+            ponte.serial = serial(this);
+            ponte.avisoBoot = () -> avisoEstado;
             ponte.iniciar();
         } catch (IOException e) {
             ultimoErro = "Não consegui abrir a tela: " + e.getMessage();

@@ -953,11 +953,42 @@ PAGINA = r"""<!doctype html>
  #aviso.ativo{display:block} #aviso.bom{background:#163222;color:#bff0cf;border-color:#3c8a5a}
  #aviso button{position:absolute;right:6px;top:6px;border:0;background:none;color:inherit;font-size:20px}
  #versao{position:fixed;top:4px;left:6px;font-size:11px;opacity:.6;z-index:2}
+ /* tela de carregamento (só no APK): logo + bolinha girando + linha + o que está iniciando + CMD */
+ #carga{display:none;position:fixed;inset:0;z-index:7;background:#0c0b12;color:#ddd;overflow:hidden}
+ #carga.ativo{display:block} body.controle #carga{display:none}
+ #carga .meio{position:absolute;left:0;right:0;top:22%;display:flex;flex-direction:column;align-items:center;gap:14px}
+ #carga .logo{position:relative;width:120px;height:120px}
+ #carga .logo svg{width:120px;height:120px}
+ #carga .logo .roda{position:absolute;inset:-14px;border:4px solid transparent;border-top-color:#8a7bd6;
+   border-right-color:#8a7bd6;border-radius:50%;animation:gira 1s linear infinite}
+ #carga .nome{font-size:22px;letter-spacing:2px;color:#eee}
+ #carga .linha{width:min(70vw,420px);height:6px;background:#2a2638;border-radius:3px;overflow:hidden;margin-top:10px}
+ #carga .linha div{height:100%;width:3%;background:linear-gradient(90deg,#54487a,#9d8ee8);transition:width .8s}
+ #etapa{max-width:86vw;font-size:14px;color:#bbb;text-align:center;min-height:1.4em;white-space:nowrap;
+   overflow:hidden;text-overflow:ellipsis}
+ #cmd{position:absolute;left:8px;bottom:8px;width:min(46vw,380px);max-height:30vh;margin:0;padding:6px 8px;
+   background:#000a;border:1px solid #333;border-radius:6px;color:#9c9;font:10px/1.35 monospace;
+   white-space:pre-wrap;word-break:break-all;overflow:hidden;opacity:.85}
+ #erroTopo{display:none;position:absolute;left:8px;right:8px;top:8px;background:#5a1010;color:#ffd6d6;
+   border:1px solid #c33;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.4}
+ #erroTopo.ativo{display:block}
+ #carga.pisca{animation:pisca .35s ease-in-out 5 alternate}
+ @keyframes pisca{from{background:#0c0b12}to{background:#7a0d0d}}
+ #verTela{position:absolute;right:8px;bottom:8px;border:0;border-radius:8px;background:#2a2638;color:#bbb;
+   padding:9px 14px;font-size:13px}
 </style></head><body>
 <div id="tela"><canvas id="c" width="640" height="480"></canvas></div>
 <div id="info">ligando...</div>
 <div id="versao"></div>
 <div id="aviso"><span id="avisoTexto"></span><button id="fecharAviso">✕</button></div>
+<div id="carga"><div id="erroTopo"></div>
+ <div class="meio"><div class="logo"><div class="roda"></div>
+  <svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+   <stop offset="0" stop-color="#f1eefc"/><stop offset="1" stop-color="#9d8ee8"/></linearGradient></defs>
+   <path d="M34 10C64 0 94 20 88 47C84 64 64 70 50 81C41 88 28 95 19 88C11 81 21 71 36 63C46 57 39 53 28 51C9 47 5 21 34 10Z" fill="url(#lg)"/>
+   <path d="M52 25C62 23 70 30 67 38C65 44 57 46 51 43C44 40 43 27 52 25Z" fill="#0c0b12"/></svg></div>
+  <div class="nome">Gentoo</div><div class="linha"><div id="progresso"></div></div><div id="etapa">Ligando…</div></div>
+ <pre id="cmd"></pre><button id="verTela">ver a tela</button></div>
 <div id="touchpad">Touchpad<br>arrastar o dedo: mexe o mouse · tocar: clique<br>
  2 dedos: tocar = botão direito · arrastar = rolar<br>⌨ teclado · ✥ setas</div>
 <div id="ligando" class="ativo"><div class="roda"></div><div>Ligando TV controle…</div>
@@ -1176,6 +1207,61 @@ document.getElementById('mostrarSetas').onclick=e=>{
 // Ctrl+8 e depois # (easter egg) · ONEMO = Ctrl+6+7+8+0+Alt, tudo junto
 document.getElementById('ctrl8').onclick=()=>manda([{t:'atalho',k:['Control','8'],segurar:0.15},{t:'tecla',k:'#'}]);
 document.getElementById('onemo').onclick=()=>manda([{t:'atalho',k:['Control','6','7','8','0','Alt'],segurar:0.8}]);
+// ---- tela de carregamento (APK): no lugar do logo do firmware, até a área de trabalho aparecer ----
+const carga=document.getElementById('carga'), progresso=document.getElementById('progresso'),
+  etapa=document.getElementById('etapa'), cmd=document.getElementById('cmd'), erroTopo=document.getElementById('erroTopo');
+let cargaFim=false, errosVistos=0, loginEm=0, cargaPct=3, etapaTxt='', etapaDesde=Date.now();
+const ESC=/\x1b\[[0-9;?=]*[A-Za-z]|\x1b[%()][@-~A-Za-z0-9]|\x1b./g;
+const ERRO=/\[ !! \]|\bERROR\b|Kernel panic|\bOops\b|\bfailed\b|\bFAILED\b|\bfalhou\b/;
+// avisos que aparecem em todo boot e não são problema (disco ainda vazio, firmware x86 na ISO, login)
+const IGNORAR=/BdsDxe: failed to load|can't be loaded on AARCH64|Image at [0-9A-Fa-f]+ start failed|Call to flock failed/;
+function lerBoot(log){
+  const linhas=log.replace(ESC,'').split(/\r?\n|\r/).map(l=>l.replace(/\s+$/,'')).filter(l=>l.trim());
+  let pct=3, txt='Ligando o firmware…', passos=0, ultimo='', erros=[];
+  for(const l of linhas){
+    const t=l.trim();
+    if(/BdsDxe: (loading|starting)/.test(t)){pct=Math.max(pct,10);txt='Carregando o GRUB e o Linux…';}
+    else if(/OpenRC .* is starting up/.test(t)){pct=Math.max(pct,30);txt='Iniciando o Gentoo…';}
+    else if(/^\* .*\.\.\.$/.test(t)&&!/WARNING/.test(t)){passos++;ultimo=t.replace(/^\* /,'').replace(/\s*\.\.\.$/,'');txt=ultimo+'…';}
+    else if(/login:/.test(t)){pct=Math.max(pct,92);txt='Abrindo a área de trabalho…';}
+    if(ERRO.test(t)&&!IGNORAR.test(t)){ // "[ !! ]" sozinho = o passo anterior falhou
+      const resto=t.replace(/\[ !! \]/,'').replace(/^\*\s*/,'').trim();
+      erros.push(ultimo&&!/^\* /.test(t)?ultimo+(resto?' — '+resto:''):resto);
+    }
+  }
+  let esperado=20; try{esperado=+localStorage.getItem('gsd_passos')||20;}catch(e){}
+  if(pct>=30&&pct<92) pct=Math.max(pct,30+Math.round(60*Math.min(1,passos/esperado)));
+  return {pct,txt,passos,erros,cauda:linhas.slice(-9).join('\n'),login:linhas.some(l=>/login:/.test(l))};
+}
+function fecharCarga(){cargaFim=true;carga.classList.remove('ativo');}
+document.getElementById('verTela').onclick=fecharCarga;
+async function vigiarBoot(){
+  if(cargaFim)return;
+  let b; try{b=await (await fetch('/boot',{cache:'no-store'})).json();}catch(e){return;}
+  if(!b.ativo){fecharCarga();return;}
+  carga.classList.add('ativo');
+  const r=lerBoot(b.log||'');
+  if(r.login&&!loginEm)loginEm=Date.now();
+  let txt=r.txt, pct=r.pct;
+  if(b.aviso&&/Continuando/.test(b.aviso)){txt=b.aviso;pct=Math.max(pct,80);}
+  if(b.pronto||(loginEm&&Date.now()-loginEm>300000)){
+    pct=100;txt='Pronto!';
+    try{if(r.passos>5)localStorage.setItem('gsd_passos',r.passos);}catch(e){}
+    progresso.style.width='100%';etapa.textContent=txt;setTimeout(fecharCarga,900);cargaFim=true;return;
+  }
+  if(txt!==etapaTxt){etapaTxt=txt;etapaDesde=Date.now();}
+  if(pct<30) pct=Math.min(29,pct+Math.floor((Date.now()-etapaDesde)/20000)); // Linux calado: a linha anda devagar
+  cargaPct=Math.max(cargaPct,pct); progresso.style.width=cargaPct+'%'; etapa.textContent=txt;
+  cmd.textContent=r.cauda||'(esperando o firmware…)';
+  if(r.erros.length>errosVistos){ // deu erro: pisca em vermelho, avisa lá em cima e continua
+    errosVistos=r.erros.length;
+    erroTopo.textContent='Ops, deu um erro em: '+r.erros[r.erros.length-1].slice(0,160)
+      +(r.erros.length>1?' ('+r.erros.length+' erros)':'')+' — continuando…';
+    erroTopo.classList.add('ativo');
+    carga.classList.remove('pisca');void carga.offsetWidth;carga.classList.add('pisca');
+  }
+}
+setInterval(vigiarBoot,1000); vigiarBoot();
 </script></body></html>
 """
 
@@ -1353,6 +1439,8 @@ def servidor(tela, porta, host="127.0.0.1", vigia=None):
                     return
                 q, dados = tela.esperar_quadro(depois)
                 self.responder(200, "image/png", dados, {"X-Quadro": str(q)})
+            elif caminho == "/boot":  # tela de carregamento: só no APK (aqui a serial não é guardada)
+                self.responder(200, "application/json", b'{"ativo": false}')
             elif caminho == "/estado":
                 e = tela.estado()
                 if vigia:
