@@ -56,6 +56,14 @@ public class VmActivity extends Activity {
             }
 
             @Override
+            public void onPageFinished(WebView v, String url) {
+                // o app já está em tela cheia; o botão de tela cheia do noVNC só dava
+                // "TypeError: Fullscreen is not supported" no WebView do Android
+                v.evaluateJavascript("(function(){var b=document.getElementById('noVNC_fullscreen_button');"
+                        + "if(b){b.style.display='none';b.disabled=true;}})();", null);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return !r.getUrl().toString().startsWith(BASE); // não sai do noVNC
             }
