@@ -24,7 +24,8 @@ public class VmService extends Service {
     static final int NOTIF = 7;
 
     private static volatile Process processo;
-    private ServidorTela servidorTela; // a tela também no Chrome: http://127.0.0.1:8090/
+    private TelaVnc tela;      // cliente VNC próprio (no lugar do noVNC)
+    private PonteTela ponte;   // a tela no app e no Chrome: http://127.0.0.1:8090/
     private static volatile String ultimoErro = "";
 
     public static boolean rodando() {
@@ -117,22 +118,40 @@ public class VmService extends Service {
             pb.environment().put("HOME", pastaVm(this).getPath());
             ultimoErro = "";
             processo = pb.start();
-            try {
-                servidorTela = new ServidorTela(p -> getAssets().open("novnc/" + p), ServidorTela.PORTA);
-                servidorTela.iniciar();
-            } catch (IOException e) {
-                servidorTela = null; // porta ocupada: a tela continua no app
-            }
+            ligarTela();
             int codigo = processo.waitFor();
             if (codigo != 0) ultimoErro = "O QEMU parou (código " + codigo + "). " + Ativos.fimDoLog(log(this));
         } catch (IOException | InterruptedException e) {
             ultimoErro = "Não consegui ligar a máquina virtual: " + e.getMessage();
         } finally {
-            if (servidorTela != null) servidorTela.parar();
+            if (ponte != null) ponte.parar();
+            if (tela != null) tela.fechar();
             processo = null;
             stopForeground(true);
             stopSelf();
         }
+    }
+
+    /** Conecta o visualizador próprio no VNC do QEMU e abre a página em 127.0.0.1:8090. */
+    private void ligarTela() {
+        tela = new TelaVnc("br"); // o Gentoo do GSD usa ABNT2
+        try (java.io.InputStream in = getAssets().open("tela/index.html")) {
+            ponte = new PonteTela(tela, ServidorBytes.ler(in), PonteTela.PORTA);
+            ponte.iniciar();
+        } catch (IOException e) {
+            ultimoErro = "Não consegui abrir a tela: " + e.getMessage();
+            return;
+        }
+        Thread t = new Thread(() -> {
+            try {
+                tela.conectar("127.0.0.1", 5900, 60_000); // o QEMU demora um pouco para abrir o VNC
+                tela.rodar();
+            } catch (IOException e) {
+                if (rodando()) ultimoErro = "A tela não conectou no QEMU: " + e.getMessage();
+            }
+        }, "tela-vnc");
+        t.setDaemon(true);
+        t.start();
     }
 
     /** Roda um comando curto (qemu-img) e espera. */

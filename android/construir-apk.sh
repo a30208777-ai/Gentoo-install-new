@@ -29,6 +29,11 @@ mapfile -t classes < <(find "$OUT/classes" -name '*.class')
 "$BT/d8" --release --min-api 24 --lib "$JAR" --output "$OUT/dex" "${classes[@]}"
 ASSETS=()
 [ -d "$EXTRAS/assets" ] && ASSETS=(-A "$EXTRAS/assets")
+# a página da tela (visualizador próprio) é a mesma do start.py: gerada dele, uma fonte só
+mkdir -p "$OUT/assets-tela/tela"
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import start; open(sys.argv[2], "w", encoding="utf-8").write(start.PAGINA)' \
+	"$A/.." "$OUT/assets-tela/tela/index.html"
+ASSETS+=(-A "$OUT/assets-tela")
 "$BT/aapt2" link -o "$OUT/base.apk" --manifest "$A/AndroidManifest.xml" -I "$JAR" \
 	--version-code "$VCODE" --version-name "$VNOME" --replace-version "${ASSETS[@]}"
 (cd "$OUT/dex" && zip -q -X "$OUT/base.apk" classes.dex)

@@ -122,11 +122,11 @@ public class MainActivity extends Activity {
         });
         raiz.addView(ligar);
         raiz.addView(verTela);
-        abrirChrome = botao("Abrir a tela no Chrome (127.0.0.1:" + ServidorTela.PORTA + ")", v -> {
+        abrirChrome = botao("Abrir a tela no Chrome (127.0.0.1:" + PonteTela.PORTA + ")", v -> {
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ServidorTela.url(ServidorTela.PORTA))));
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PonteTela.url())));
             } catch (android.content.ActivityNotFoundException e) {
-                erro("Nenhum navegador instalado. Abra no Chrome: " + ServidorTela.url(ServidorTela.PORTA));
+                erro("Nenhum navegador instalado. Abra no Chrome: " + PonteTela.url());
             }
         });
         raiz.addView(abrirChrome);

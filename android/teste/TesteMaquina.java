@@ -27,7 +27,7 @@ public class TesteMaquina {
         ok(s.contains("-bios /fw/edk2-aarch64-code.fd") && s.contains("-L /fw"), "firmware UEFI");
         ok(s.contains("file=/d/gsd-arm64.iso") && s.contains("scsi-cd,drive=cd,bootindex=1"), "ISO como CD");
         ok(s.contains("file=/vm/disco.qcow2") && s.contains("bootindex=0"), "disco do usuário primeiro");
-        ok(s.contains("-vnc 127.0.0.1:0,websocket=127.0.0.1:5700"), "tela só no próprio celular (websocket)");
+        ok(s.contains("-vnc 127.0.0.1:0") && !s.contains("websocket"), "VNC só no próprio celular (porta 5900)");
         ok(!String.join(" ", Maquina.comando(new File("q"), new File("/fw/f"), null, new File("d"), 1024, 1)).contains("cdrom"),
                 "sem ISO: só o disco");
         ok(String.join(" ", Maquina.comando(new File("q"), new File("/fw/f"), null, new File("d"), 1024, 1,

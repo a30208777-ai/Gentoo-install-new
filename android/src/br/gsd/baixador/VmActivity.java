@@ -8,20 +8,15 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
-import java.io.IOException;
-import java.util.Locale;
-
-/** Tela do Gentoo: noVNC (dentro do APK) ligado ao QEMU que roda no próprio celular. */
+/** Tela do Gentoo: a página do visualizador próprio (PonteTela) em http://127.0.0.1:8090/. */
 public class VmActivity extends Activity {
 
-    /** Domínio falso: as páginas do noVNC vêm dos assets do APK, nunca da internet. */
-    static final String BASE = "http://gsd.local/";
     private final Handler h = new Handler(Looper.getMainLooper());
     private WebView web;
 
@@ -38,46 +33,23 @@ public class VmActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new WebViewClient() {
             @Override
-            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                String url = r.getUrl().toString();
-                if (!url.startsWith(BASE)) return null;
-                String caminho = r.getUrl().getPath();
-                if (caminho == null || caminho.contains("..")) return null;
-                try {
-                    return new WebResourceResponse(tipo(caminho), "UTF-8",
-                            getAssets().open("novnc" + caminho));
-                } catch (IOException e) {
-                    return new WebResourceResponse("text/plain", "UTF-8", 404, "Nao encontrado",
-                            new java.util.HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
-                }
-            }
-
-            @Override
-            public void onPageFinished(WebView v, String url) {
-                // o app já está em tela cheia; o botão de tela cheia do noVNC só dava
-                // "TypeError: Fullscreen is not supported" no WebView do Android
-                v.evaluateJavascript("(function(){var b=document.getElementById('noVNC_fullscreen_button');"
-                        + "if(b){b.style.display='none';b.disabled=true;}})();", null);
-            }
-
-            @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                return !r.getUrl().toString().startsWith(BASE); // não sai do noVNC
+                return !r.getUrl().toString().startsWith(PonteTela.url()); // não sai da tela
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                // a página ainda não subiu (a máquina acabou de ligar): tenta de novo
+                if (r.isForMainFrame()) h.postDelayed(() -> {
+                    if (!isFinishing()) web.loadUrl(PonteTela.url());
+                }, 1000);
             }
         });
         setContentView(web);
-        web.loadUrl(String.format(Locale.ROOT,
-                "%svnc.html?autoconnect=1&reconnect=1&reconnect_delay=2000&resize=scale"
-                        + "&host=127.0.0.1&port=%d&path=&show_dot=1",
-                BASE, Maquina.PORTA_WEBSOCKET));
+        h.postDelayed(() -> web.loadUrl(PonteTela.url()), 500);
         vigiar();
-    }
-
-    static String tipo(String caminho) {
-        return ServidorTela.tipo(caminho);
     }
 
     /** Se o QEMU parar sozinho (erro ou o Gentoo desligou), avisa e fecha a tela. */

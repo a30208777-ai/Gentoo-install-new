@@ -8,7 +8,6 @@ import java.util.Locale;
 /** Monta a linha de comando do QEMU (sem nada de Android: testável na JVM). */
 public final class Maquina {
 
-    public static final int PORTA_WEBSOCKET = 5700;
     public static final long MB = 1024L * 1024;
 
     private Maquina() {
@@ -78,9 +77,9 @@ public final class Maquina {
         c.add("user,id=rede");
         c.add("-device");
         c.add("virtio-net-pci,netdev=rede");
-        // a tela vai para o app por VNC + websocket (noVNC), só no próprio celular
+        // a tela vai para o app por VNC, só no próprio celular
         c.add("-vnc");
-        c.add(String.format(Locale.ROOT, "127.0.0.1:0,websocket=127.0.0.1:%d", PORTA_WEBSOCKET));
+        c.add("127.0.0.1:0"); // porta 5900; o visualizador próprio do app conecta aqui
         if (serial != null) { // o log de boot: dá para ver se está andando enquanto a tela não liga
             c.add("-serial");
             c.add("file:" + serial.getPath());
