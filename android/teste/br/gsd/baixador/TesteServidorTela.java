@@ -54,14 +54,17 @@ public class TesteServidorTela {
             ok(true, "escuta em 127.0.0.1 (só o próprio celular)");
         }
         s.parar();
-        boolean fechou;
-        try {
-            get(porta, "/").getResponseCode();
-            fechou = false;
-        } catch (java.io.IOException e) {
-            fechou = true;
+        // o sistema pode levar um instante para recusar conexões depois de fechar
+        boolean fechou = false;
+        for (int i = 0; i < 20 && !fechou; i++) {
+            try (java.net.Socket sk = new java.net.Socket()) {
+                sk.connect(new java.net.InetSocketAddress("127.0.0.1", porta), 500);
+                Thread.sleep(100);
+            } catch (java.io.IOException e) {
+                fechou = true;
+            }
         }
-        ok(fechou, "para junto com a máquina");
+        ok(fechou && s.portaReal() == -1, "para junto com a máquina");
 
         System.out.println(falhas == 0 ? "TODOS OS TESTES PASSARAM" : falhas + " FALHA(S)");
         System.exit(falhas == 0 ? 0 : 1);
