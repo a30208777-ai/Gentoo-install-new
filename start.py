@@ -925,7 +925,11 @@ PAGINA = r"""<!doctype html>
  #barra button{flex:0 0 auto;min-width:44px;height:40px;border:0;border-radius:6px;background:#3a3a3a;color:#fff;font-size:14px}
  #barra button.on{background:#54487a}
  #tela{position:absolute;left:0;top:0;right:0;bottom:48px;display:flex;align-items:center;justify-content:center}
- canvas{max-width:100%;max-height:100%;image-rendering:auto;background:#000}
+ canvas{max-width:100%;max-height:100%;image-rendering:auto;background:#000;cursor:none}
+ /* cursor do mouse desenhado por cima da tela: o print da placa virtio não traz o cursor do X */
+ #cursor{position:fixed;left:0;top:0;height:3cm;width:auto;pointer-events:none;z-index:1;display:none;
+   margin:-2px 0 0 -2px;filter:drop-shadow(1px 2px 2px rgba(0,0,0,.6))}
+ body.controle #cursor{display:none!important}
  #info{position:fixed;top:4px;right:6px;font-size:11px;opacity:.6;z-index:2}
  #entrada{position:fixed;left:-1000px;top:0;width:10px;height:10px;opacity:0}
  #setas{position:fixed;right:10px;bottom:60px;display:grid;grid-template-columns:repeat(3,52px);
@@ -989,6 +993,8 @@ PAGINA = r"""<!doctype html>
    padding:9px 14px;font-size:13px}
 </style></head><body>
 <div id="tela"><canvas id="c" width="640" height="480"></canvas></div>
+<svg id="cursor" viewBox="0 0 20 30" aria-hidden="true"><path d="M2 2 L2 24 L7.5 18.5 L11.5 27.5 L15 26 L11 17 L18.5 17 Z"
+ fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg>
 <div id="info">ligando...</div>
 <div id="versao"></div>
 <div id="aviso"><span id="avisoTexto"></span><button id="fecharAviso">✕</button></div>
@@ -1042,7 +1048,16 @@ let ws=null, falhasWs=0, n=0, t0=performance.now(), fila=Promise.resolve();
 // fonte da tela: '/g' = versão NORMAL (o /opt/gsd dentro do Gentoo, placa real ou falsa);
 // '' = versão de RECUPERAÇÃO (o print que o próprio QEMU tira). O servidor diz qual usar.
 let fonte='', geracao=0;
+// cursor grande (~3 cm): fica onde o último toque/mouse mandou o ponteiro do Gentoo
+let curX=-1,curY=-1;
+function mostrarCursor(){
+  const cur=document.getElementById('cursor');if(!cur||curX<0)return;
+  const r=c.getBoundingClientRect();if(!r.width)return;
+  cur.style.transform=`translate(${r.left+curX*r.width/W}px,${r.top+curY*r.height/H}px)`;cur.style.display='block';
+}
+addEventListener('resize',mostrarCursor);
 function manda(evs){
+  for(let i=evs.length-1;i>=0;i--)if(evs[i].t==='ponteiro'){curX=evs[i].x;curY=evs[i].y;mostrarCursor();break;}
   if(ws&&ws.readyState===1){ws.send(JSON.stringify(evs));return;}
   fetch(fonte+'/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(evs)});
 }
