@@ -107,32 +107,48 @@ final class Tela {
         }
     }
 
-    // ---------- inicialização salva ----------
+    // ---------- estado salvo (passo a passo) ----------
 
     /**
-     * Grava o estado inteiro da máquina (memória, processador emulado, dispositivos) em um arquivo,
-     * como uma hibernação, e continua rodando. Devolve null se deu certo, ou o motivo do erro.
+     * Roda um snapshot do QEMU no disco ("snapshot-save" ou "snapshot-delete"): a memória, o
+     * processador e o disco do mesmo instante. A máquina pausa só enquanto grava e continua sozinha.
+     * Devolve null se deu certo, ou o motivo do erro.
      */
-    String salvarEstado(File destino, long limiteMs) throws IOException {
-        comando("{\"execute\":\"migrate\",\"arguments\":{\"uri\":" + JSONObject.quote("file:" + destino.getPath()) + "}}");
+    String snapshot(String acao, String tag, long limiteMs) throws IOException {
+        String id = "gsd-" + System.nanoTime();
+        String args = "\"job-id\":" + JSONObject.quote(id) + ",\"tag\":" + JSONObject.quote(tag)
+                + ("snapshot-save".equals(acao) ? ",\"vmstate\":\"" + Maquina.NO_DISCO + "\"" : "")
+                + ",\"devices\":[\"" + Maquina.NO_DISCO + "\"]";
+        comando("{\"execute\":" + JSONObject.quote(acao) + ",\"arguments\":{" + args + "}}");
         long fim = System.currentTimeMillis() + limiteMs;
-        String status, erro = "";
         while (true) {
-            JSONObject r = comando("{\"execute\":\"query-migrate\"}").optJSONObject("return");
-            status = r == null ? "" : r.optString("status");
-            if (r != null) erro = r.optString("error-desc", "");
-            if ("completed".equals(status) || "failed".equals(status) || "cancelled".equals(status)) break;
-            if (System.currentTimeMillis() > fim) {
-                comando("{\"execute\":\"migrate_cancel\"}");
-                erro = "demorou demais";
-                break;
+            org.json.JSONArray jobs = comando("{\"execute\":\"query-jobs\"}").optJSONArray("return");
+            JSONObject j = null;
+            for (int i = 0; jobs != null && i < jobs.length(); i++) {
+                if (id.equals(jobs.optJSONObject(i).optString("id"))) j = jobs.optJSONObject(i);
             }
-            dormir(500);
+            if (j == null) return "o QEMU perdeu o trabalho " + acao;
+            if ("concluded".equals(j.optString("status"))) {
+                String erro = j.optString("error", "");
+                try {
+                    comando("{\"execute\":\"job-dismiss\",\"arguments\":{\"id\":" + JSONObject.quote(id) + "}}");
+                } catch (IOException e) {
+                    // já foi
+                }
+                return erro.isEmpty() ? null : erro;
+            }
+            if (System.currentTimeMillis() > fim) return "demorou demais";
+            dormir(300);
         }
-        // terminando, o QEMU deixa a máquina pausada: continua de onde estava
-        JSONObject q = comando("{\"execute\":\"query-status\"}").optJSONObject("return");
-        if (q != null && !q.optBoolean("running", true)) comando("{\"execute\":\"cont\"}");
-        return "completed".equals(status) ? null : (erro.isEmpty() ? status : erro);
+    }
+
+    /** Desliga o QEMU (depois de hibernar). */
+    void sair() {
+        try {
+            comando("{\"execute\":\"quit\"}");
+        } catch (IOException e) {
+            // ele já saiu
+        }
     }
 
     // ---------- prints ----------

@@ -48,6 +48,13 @@ final class Serie {
     static final String[] VER_SESSAO = {"", "gentoo",
             "echo GSD-SESSAO=$(pgrep -cx 'lxsession|xfce4-session')", "exit"};
 
+    /** Depois de voltar de um passo salvo: acerta o relógio e troca de terminal e volta (chvt), para a
+     *  virtio-gpu desenhar a tela de novo. Responde "GSD-VOLTOU" quando terminou. */
+    static String[] voltou(long agoraSegundos) {
+        return new String[]{"", "gentoo",
+                "doas sh -c 'date -s @" + agoraSegundos + " >/dev/null; chvt 2; sleep 1; chvt 7'; echo GSD-VOLTOU", "exit"};
+    }
+
     /** Quantas sessões da área de trabalho estão abertas (-1 = não deu para saber). */
     static int sessoes(String saida) {
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("GSD-SESSAO=(\\d+)").matcher(saida);

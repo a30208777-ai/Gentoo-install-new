@@ -28,7 +28,13 @@ public class VmService extends Service {
     private Vigia vigia;       // vigia a versão normal (/opt/gsd dentro do Gentoo)
     private PonteTela ponte;   // a tela no app e no Chrome: http://127.0.0.1:8090/
     private static volatile String ultimoErro = "";
-    private static volatile String avisoEstado = ""; // inicialização salva: o que está acontecendo
+    private static volatile String avisoEstado = ""; // estado salvo: o que está acontecendo
+    private static volatile VmService instancia;
+    private static volatile boolean desligando;
+    private volatile Estado estado;
+    private volatile String chaveAtual = "";
+    private volatile long memAtual = 2048;
+    private volatile boolean hibernou;
     private volatile long inicioLog;   // onde começa, no boot.log, o boot atual (reinício = mesmo arquivo)
     private volatile int geracaoBoot;  // muda a cada reinício: o acompanhamento do boot antigo para
     private int reiniciosTelaPreta;    // reinícios automáticos por tela preta nesta vez que ligou
@@ -84,6 +90,7 @@ public class VmService extends Service {
         String iso = intent.getStringExtra(EXTRA_ISO);
         long mem = intent.getLongExtra(EXTRA_MEM, 2048);
         int cpus = intent.getIntExtra(EXTRA_CPUS, 2);
+        instancia = this;
         new Thread(() -> iniciar(iso == null ? null : new File(iso), mem, cpus), "qemu").start();
         return START_NOT_STICKY;
     }
@@ -121,13 +128,16 @@ public class VmService extends Service {
             File disco = disco(this);
             if (!disco.exists()) executar(Maquina.criarDisco(qemuImg, disco, 64), libs);
             for (int tentativa = 0; tentativa < 2; tentativa++) {
-                // continua da inicialização salva, se ela for desta mesma máquina
-                String chave = Estado.chave(iso, disco, mem, cpus, versaoApp());
-                boolean restaurar = estado.serve(chave);
-                if (!restaurar && estado.existe()) estado.apagar(); // de outra ISO/disco/versão: não serve
+                // continua do último passo salvo, se ele for desta máquina (e não voltar arquivo da pessoa)
+                String chave = Estado.chave(iso, mem, cpus, versaoApp());
+                String passo = estado.passoQueServe(chave, disco);
+                if (passo == null && estado.existe()) { // não serve mais: apaga os passos velhos do disco
+                    apagarSnapshots(this);
+                    estado.apagar();
+                }
                 List<String> cmd = Maquina.comando(qemu, fw, iso, disco, mem, cpus, serial(this));
-                if (restaurar) cmd.addAll(estado.argumentos());
-                avisoEstado = restaurar ? "Continuando da inicialização salva (sem esperar o boot)." : "";
+                if (passo != null) cmd.addAll(Estado.argumentos(passo));
+                avisoEstado = passo != null ? "Continuando do passo salvo: " + Estado.nome(passo) + "." : "";
                 ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true)
                         .redirectOutput(log(this));
                 pb.environment().put("LD_LIBRARY_PATH", libs.getPath());
@@ -135,21 +145,28 @@ public class VmService extends Service {
                 pb.environment().put("HOME", pastaVm(this).getPath());
                 ultimoErro = "";
                 long inicio = System.currentTimeMillis();
+                this.estado = estado;
+                chaveAtual = chave;
+                memAtual = mem;
+                hibernou = false;
                 processo = pb.start();
                 ligarTela();
                 inicioLog = 0;
                 reiniciosTelaPreta = 0;
-                if (!restaurar) acompanharBoot(estado, iso, disco, mem, cpus, Estado.podeSalvar(iso, disco));
-                vigiarTelaPreta(estado, iso, disco, mem, cpus, restaurar);
+                if (passo != null && !"linux".equals(passo)) arrumarDepoisDeVoltar();
+                acompanharBoot(passo);
+                vigiarTelaPreta(passo != null);
                 int codigo = processo.waitFor();
                 pararTela();
-                if (restaurar && codigo != 0 && System.currentTimeMillis() - inicio < 120_000) {
-                    // o estado salvo não carregou: apaga e liga do jeito normal
+                if (hibernou) estado.carimbarDisco(disco); // o disco ficou assim: da próxima vez continua daqui
+                if (passo != null && codigo != 0 && System.currentTimeMillis() - inicio < 120_000) {
+                    // o passo salvo não carregou: apaga e liga do jeito normal
+                    apagarSnapshots(this);
                     estado.apagar();
-                    avisoEstado = "A inicialização salva não carregou; liguei do jeito normal.";
+                    avisoEstado = "O passo salvo não carregou; liguei do jeito normal.";
                     continue;
                 }
-                if (codigo != 0) ultimoErro = "O QEMU parou (código " + codigo + "). " + Ativos.fimDoLog(log(this));
+                if (codigo != 0 && !hibernou) ultimoErro = "O QEMU parou (código " + codigo + "). " + Ativos.fimDoLog(log(this));
                 break;
             }
         } catch (IOException | InterruptedException e) {
@@ -157,8 +174,91 @@ public class VmService extends Service {
         } finally {
             pararTela();
             processo = null;
+            instancia = null;
             stopForeground(true);
             stopSelf();
+        }
+    }
+
+    /** Apaga do disco todos os passos salvos (com a máquina desligada). */
+    static void apagarSnapshots(android.content.Context c) {
+        File libs = new File(c.getApplicationInfo().nativeLibraryDir);
+        File qemuImg = new File(libs, "libqemu_img.so");
+        for (String p : Estado.PASSOS) {
+            try {
+                executar(Maquina.apagarSnapshot(qemuImg, disco(c), Estado.tag(p)), libs);
+            } catch (IOException | InterruptedException e) {
+                // esse passo não estava salvo
+            }
+        }
+    }
+
+    /**
+     * Terminou um passo: salva (memória + disco do mesmo instante) e apaga o passo anterior.
+     * A máquina pausa só enquanto grava. Devolve true se salvou.
+     */
+    private boolean salvarPasso(Tela tl, String passo) {
+        File disco = disco(this);
+        long livre = new android.os.StatFs(pastaVm(this).getPath()).getAvailableBytes();
+        if (livre < (memAtual + 512) * Maquina.MB) {
+            avisoEstado = "Sem espaço no celular para salvar o passo (precisa de uns "
+                    + Escolha.humano((memAtual + 512) * Maquina.MB) + " livres).";
+            return false;
+        }
+        String anterior = estado.passo();
+        avisoEstado = "Passo terminado (" + Estado.nome(passo) + "): salvando, a máquina pausa alguns segundos...";
+        try {
+            // a mesma etiqueta não pode existir duas vezes (pode ter sobrado de antes): apaga se tiver
+            tl.snapshot("snapshot-delete", Estado.tag(passo), 5 * 60_000);
+            String erro = tl.snapshot("snapshot-save", Estado.tag(passo), 15 * 60_000);
+            if (erro != null) {
+                avisoEstado = "Não consegui salvar o passo (" + Estado.nome(passo) + "): " + erro;
+                return false;
+            }
+            if (anterior != null && !anterior.equals(passo)) {
+                tl.snapshot("snapshot-delete", Estado.tag(anterior), 5 * 60_000); // só o último fica
+            }
+            estado.registrar(chaveAtual, passo, disco);
+            avisoEstado = "Passo salvo: " + Estado.nome(passo) + ". Se o app fechar, continua daqui.";
+            return true;
+        } catch (IOException e) {
+            avisoEstado = "Não consegui salvar o passo: " + e.getMessage();
+            return false;
+        }
+    }
+
+    /**
+     * Voltou de um passo salvo: acerta o relógio do Linux e troca de terminal e volta (chvt), para a
+     * placa de vídeo desenhar a tela de novo (sem isso a virtio-gpu fica preta depois de voltar).
+     */
+    private void arrumarDepoisDeVoltar() {
+        Process meu = processo;
+        Thread t = new Thread(() -> {
+            for (int i = 0; i < 12 && processo == meu; i++) {
+                dormir(5000);
+                if (tela == null || !tela.vivo) continue;
+                try {
+                    String r = Serie.executar("127.0.0.1", Maquina.PORTA_SERIE,
+                            Serie.voltou(System.currentTimeMillis() / 1000), 3000);
+                    if (r.contains("GSD-VOLTOU")) return;
+                } catch (IOException e) {
+                    // a serial ainda não respondeu
+                }
+            }
+        }, "voltou");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Desligar pelo app: salva a máquina inteira ("hibernar") e só então sai. */
+    private void hibernar(Process meu) {
+        Tela tl = tela;
+        if (tl == null || !tl.vivo || estado == null) return;
+        if (salvarPasso(tl, "hibernar")) {
+            hibernou = true;
+            avisoEstado = "Máquina salva: da próxima vez ela continua daqui.";
+            tl.sair();
+            for (int i = 0; i < 60 && meu.isAlive(); i++) dormir(500);
         }
     }
 
@@ -180,29 +280,42 @@ public class VmService extends Service {
     }
 
     /**
-     * Acompanha o boot. Se o login apareceu e a área de trabalho não ligou em 2 minutos, o app
-     * digita pela serial os comandos que ligam (placa falsa se precisar + lightdm). Quando o Gentoo
-     * termina de ligar (a área de trabalho responde, ou o login apareceu há uns minutos), grava o
-     * estado inteiro da máquina: da próxima vez ela continua dali em segundos.
+     * Acompanha o boot, passo a passo: terminou um passo -> salva -> próximo.
+     *   linux (o systemd/OpenRC apareceu) -> servicos (o login apareceu) -> area (a área de trabalho abriu)
+     * Se o login apareceu e ninguém entrou, digita "gentoo"; se a área de trabalho não ligou em 2
+     * minutos, digita pela serial os comandos que ligam.
+     * @param salvo o passo de onde a máquina continuou (null = boot do zero)
      */
-    private void acompanharBoot(Estado estado, File iso, File disco, long mem, int cpus, boolean salvar) {
+    private void acompanharBoot(String salvo) {
         Process meu = processo;
         int geracao = geracaoBoot;
         Thread t = new Thread(() -> {
             long loginEm = 0, comandosEm = 0;
             boolean usuarioVisto = false;
-            while (processo == meu && rodando() && geracao == geracaoBoot) {
-                dormir(5000);
+            int feito = salvo == null ? -1 : java.util.Arrays.asList(Estado.PASSOS).indexOf(salvo);
+            while (processo == meu && rodando() && geracao == geracaoBoot && feito < 2) {
+                dormir(3000);
                 Tela tl = tela;
                 if (tl == null || !tl.vivo) continue;
                 boolean normal = vigia != null && "normal".equals(vigia.modo);
-                if (loginEm == 0 && logDoBoot(3000).contains("login:")) {
-                    loginEm = System.currentTimeMillis();
-                }
+                String log = logDoBoot(64_000);
+                if (loginEm == 0 && log.contains("login:")) loginEm = System.currentTimeMillis();
                 long agora = System.currentTimeMillis();
+                // passo 1: o Linux começou (o kernel e o initramfs já passaram)
+                if (feito < 0 && (log.contains("Welcome to") || log.contains("OpenRC"))) {
+                    salvarPasso(tl, "linux");
+                    feito = 0;
+                    continue;
+                }
+                // passo 2: os serviços ligaram (apareceu o login)
+                if (feito < 1 && loginEm != 0) {
+                    salvarPasso(tl, "servicos");
+                    feito = 1;
+                    continue;
+                }
                 // 10 s depois do login aparecer: se ninguém entrou na área de trabalho, escolhe o
                 // usuário digitando "gentoo" + Enter na tela. Confere antes pela serial, porque com a
-                // sessão já aberta o Enter cairia na janela "Instalar o Gentoo" (o OK apaga o disco)
+                // sessão já aberta o Enter cairia numa janela aberta
                 if (loginEm != 0 && !usuarioVisto && agora - loginEm > 10_000) {
                     usuarioVisto = true;
                     try {
@@ -228,41 +341,15 @@ public class VmService extends Service {
                     }
                     continue;
                 }
-                if (!salvar) {
-                    if (normal || comandosEm != 0) return; // nada mais a fazer
-                    continue;
-                }
-                // espera a área de trabalho; sem ela, salva uns minutos depois do login/comandos
+                // passo 3: a área de trabalho abriu (sem ela, uns minutos depois do login/comandos)
                 if (!normal && (loginEm == 0 || agora - Math.max(loginEm + 60_000, comandosEm) < 300_000)) continue;
                 if (normal) dormir(20_000); // a área de trabalho termina de abrir
                 if (tl.placaAtiva && tl.preta()) continue; // não salva uma tela preta
-                if (geracao != geracaoBoot) return;
-                if (processo != meu || !Estado.podeSalvar(iso, disco)) return;
-                long livre = new android.os.StatFs(pastaVm(this).getPath()).getAvailableBytes();
-                if (livre < (mem + 512) * Maquina.MB) {
-                    avisoEstado = "Sem espaço no celular para salvar a inicialização (precisa de uns "
-                            + Escolha.humano((mem + 512) * Maquina.MB) + ").";
-                    return;
-                }
-                avisoEstado = "Salvando a inicialização (a máquina pausa alguns segundos)...";
-                try {
-                    //noinspection ResultOfMethodCallIgnored
-                    estado.temporario().delete();
-                    String erro = tl.salvarEstado(estado.temporario(), 15 * 60_000);
-                    if (erro == null) {
-                        estado.confirmar(Estado.chave(iso, disco, mem, cpus, versaoApp()));
-                        avisoEstado = "Inicialização salva: da próxima vez o Gentoo liga em segundos.";
-                    } else {
-                        estado.apagar();
-                        avisoEstado = "Não consegui salvar a inicialização: " + erro;
-                    }
-                } catch (IOException e) {
-                    estado.apagar();
-                    avisoEstado = "Não consegui salvar a inicialização: " + e.getMessage();
-                }
-                return;
+                if (geracao != geracaoBoot || processo != meu) return;
+                salvarPasso(tl, "area");
+                feito = 2;
             }
-        }, "guardar-inicializacao");
+        }, "passos-do-boot");
         t.setDaemon(true);
         t.start();
     }
@@ -287,7 +374,7 @@ public class VmService extends Service {
      * "Reiniciando" e reinicia a máquina — volta a tela de carregamento e os passos do GSD. No máximo 2 vezes; depois só avisa. Só olha a placa de
      * verdade (virtio-gpu): com a placa falsa a tela do QEMU é sempre preta.
      */
-    private void vigiarTelaPreta(Estado estado, File iso, File disco, long mem, int cpus, boolean restaurado) {
+    private void vigiarTelaPreta(boolean restaurado) {
         Process meu = processo;
         int geracao = geracaoBoot;
         Thread t = new Thread(() -> {
@@ -322,12 +409,12 @@ public class VmService extends Service {
                 }
                 // 2º: continuou preta mais 3 minutos depois dos protocolos -> reinicia
                 if (reiniciosTelaPreta >= 2) {
-                    avisoEstado = "A tela continua preta depois de 2 reinícios. Tente \"Esquecer a inicialização"
-                            + " salva\" ou mande um print.";
+                    avisoEstado = "A tela continua preta depois de 2 reinícios. Tente \"Esquecer o estado salvo\""
+                            + " ou mande um print.";
                     return;
                 }
                 reiniciosTelaPreta++;
-                if (restaurado) estado.apagar(); // a inicialização salva levou à tela preta: não serve
+                if (restaurado) estado.apagar(); // o passo salvo levou à tela preta: não serve
                 avisoEstado = "Reiniciando: a tela ficou preta por 3 minutos depois de ligar ("
                         + reiniciosTelaPreta + "ª vez).";
                 try {
@@ -340,8 +427,8 @@ public class VmService extends Service {
                     avisoEstado = "Não consegui reiniciar a máquina: " + e.getMessage();
                     return;
                 }
-                acompanharBoot(estado, iso, disco, mem, cpus, Estado.podeSalvar(iso, disco));
-                vigiarTelaPreta(estado, iso, disco, mem, cpus, false);
+                acompanharBoot(null);
+                vigiarTelaPreta(false);
                 return;
             }
         }, "tela-preta");
@@ -405,14 +492,36 @@ public class VmService extends Service {
         if (p.waitFor() != 0) throw new IOException(saida.trim());
     }
 
+    /** Desligar pelo app: salva a máquina ("hibernar") e sai; da próxima vez ela continua daqui. */
     public static void desligar() {
+        Process p = processo;
+        VmService s = instancia;
+        if (p == null) return;
+        if (s == null || desligando) {
+            p.destroy();
+            return;
+        }
+        desligando = true;
+        Thread t = new Thread(() -> {
+            try {
+                s.hibernar(p);
+            } finally {
+                if (p.isAlive()) p.destroy();
+                desligando = false;
+            }
+        }, "hibernar");
+        t.start();
+    }
+
+    /** O Android fechou o serviço: sai na hora (sem tempo de salvar). */
+    private static void matar() {
         Process p = processo;
         if (p != null) p.destroy();
     }
 
     @Override
     public void onDestroy() {
-        desligar();
+        matar();
         super.onDestroy();
     }
 }

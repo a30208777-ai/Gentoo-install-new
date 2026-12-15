@@ -81,7 +81,7 @@ public class VmActivity extends Activity {
     public void onBackPressed() {
         new AlertDialog.Builder(this)
                 .setTitle("Sair da tela do Gentoo")
-                .setMessage("Desligar a máquina virtual? (o que não foi salvo dentro do Gentoo se perde)")
+                .setMessage("Desligar a máquina virtual? O app salva a máquina inteira antes e, da próxima vez, ela continua daqui.")
                 .setPositiveButton("Desligar", (d, w) -> {
                     VmService.desligar();
                     finish();

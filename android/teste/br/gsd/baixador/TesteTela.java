@@ -185,30 +185,48 @@ public class TesteTela {
         ok("normal".equals(vigia.modo) && vigia.avisoId == 2, "/opt voltou: volta para a normal");
         ponte2.parar();
 
-        // --- inicialização salva (hibernação pelo QMP) ---
+        // --- estado salvo passo a passo (snapshots do QEMU: memória + disco juntos) ---
         File pv = new File(pasta, "vm");
         pv.mkdirs();
         File iso = new File(pasta, "gsd-arm64.iso"), disco = new File(pv, "disco.qcow2");
         Files.write(iso.toPath(), new byte[]{1, 2, 3});
         Files.write(disco.toPath(), new byte[200_000]);
+        Files.write(new File(pv, "estado.bin").toPath(), new byte[]{9});
         Estado est = new Estado(pv);
-        String chave = Estado.chave(iso, disco, 2048, 3, 7);
-        ok(Estado.podeSalvar(iso, disco) && !Estado.podeSalvar(null, disco), "só salva no live (com a ISO) e disco em branco");
-        ok(tela.salvarEstado(est.temporario(), 10_000) == null && est.temporario().length() > 0,
-                "o QEMU grava o estado inteiro da máquina");
+        ok(!new File(pv, "estado.bin").exists(), "a hibernação antiga (estado.bin) é apagada");
+        String chave = Estado.chave(iso, 2048, 3, 7);
+        ok(tela.snapshot("snapshot-save", Estado.tag("linux"), 10_000) == null, "salva o passo (snapshot-save)");
         Thread.sleep(300);
-        ok(new String(Files.readAllBytes(rec.toPath()), StandardCharsets.UTF_8).contains("cont"),
-                "depois de salvar, a máquina continua (cont)");
-        est.confirmar(chave);
-        ok(est.existe() && est.serve(chave) && est.argumentos().get(1).equals("file:" + est.bin.getPath()),
-                "estado salvo serve para a mesma máquina (-incoming file:)");
-        ok(!est.serve(Estado.chave(iso, disco, 4096, 3, 7)) && !est.serve(Estado.chave(iso, disco, 2048, 3, 8)),
+        String rec1 = new String(Files.readAllBytes(rec.toPath()), StandardCharsets.UTF_8);
+        ok(rec1.contains("\"tag\": \"gsd-linux\"") && rec1.contains("\"vmstate\": \"disco\"")
+                && rec1.contains("\"devices\": [\"disco\"]"), "memória e disco no mesmo snapshot (nó disco)");
+        ok("disco cheio".equals(tela.snapshot("snapshot-save", "gsd-falha", 10_000)), "erro do snapshot volta como texto");
+        est.registrar(chave, "linux", disco);
+        ok("linux".equals(est.passoQueServe(chave, disco)) && Estado.argumentos("linux").get(1).equals("gsd-linux"),
+                "passo do boot serve para a mesma máquina (-loadvm gsd-linux)");
+        Files.write(disco.toPath(), new byte[300_000]);
+        ok("linux".equals(est.passoQueServe(chave, disco)), "passo do meio do boot serve mesmo com o disco mudado");
+        ok(est.passoQueServe(Estado.chave(iso, 4096, 3, 7), disco) == null
+                && est.passoQueServe(Estado.chave(iso, 2048, 3, 8), disco) == null,
                 "outra memória ou outra versão do app: não serve");
-        Files.write(disco.toPath(), new byte[5_000_000]);
-        ok(!est.serve(Estado.chave(iso, disco, 2048, 3, 7)) && !Estado.podeSalvar(iso, disco),
-                "o disco mudou (Gentoo instalado): não serve e não salva mais");
+        est.registrar(chave, "area", disco);
+        ok("area".equals(est.passoQueServe(chave, disco)), "área de trabalho salva e disco igual: continua dali");
+        Files.write(disco.toPath(), new byte[400_000]);
+        ok(est.passoQueServe(chave, disco) == null, "o disco mudou depois da área de trabalho: NÃO volta (não perde arquivo)");
+        est.registrar(chave, "hibernar", disco);
+        disco.setLastModified(disco.lastModified() - 60_000);
+        ok(est.passoQueServe(chave, disco) == null, "hibernou mas o disco mudou ao sair: não volta");
+        est.carimbarDisco(disco);
+        ok("hibernar".equals(est.passoQueServe(chave, disco)) && "hibernar".equals(est.passo()),
+                "carimbo depois de sair: continua da hibernação");
+        ok(tela.snapshot("snapshot-delete", Estado.tag("linux"), 10_000) == null, "apaga o passo anterior");
+        tela.sair();
+        Thread.sleep(300);
+        ok(new String(Files.readAllBytes(rec.toPath()), StandardCharsets.UTF_8).contains("quit"), "hibernar: sai pelo QMP");
+        ok(String.join(" ", Serie.voltou(123)).contains("date -s @123") && String.join(" ", Serie.voltou(1)).contains("chvt 7"),
+                "depois de voltar: acerta o relógio e redesenha a tela");
         est.apagar();
-        ok(!est.existe() && !est.temporario().exists(), "esquecer apaga tudo");
+        ok(!est.existe(), "esquecer apaga o estado");
         tela.fechar();
         falso.destroy();
 

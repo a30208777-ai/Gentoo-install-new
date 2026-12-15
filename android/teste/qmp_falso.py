@@ -16,6 +16,7 @@ f = c.makefile("rwb")
 f.write(b'{"QMP": {"version": {}, "capabilities": []}}\n')
 f.flush()
 pausada = False
+jobs = []
 for linha in f:
     cmd = json.loads(linha)
     placa = cmd.get("arguments", {}).get("device")
@@ -34,7 +35,22 @@ for linha in f:
             for e in cmd["arguments"]["events"]:
                 s.write(json.dumps(e, sort_keys=True) + "\n")
     ret = {}
-    if cmd["execute"] == "migrate":  # "hibernação": grava o estado no arquivo e pausa
+    a = cmd.get("arguments", {})
+    if cmd["execute"] in ("snapshot-save", "snapshot-delete"):  # passo salvo: um "trabalho" que termina na hora
+        jobs.append({"id": a["job-id"], "type": cmd["execute"], "status": "concluded"})
+        if a.get("tag") == "gsd-falha":
+            jobs[-1]["error"] = "disco cheio"
+        with open(saida, "a") as s:
+            s.write(json.dumps({"op": cmd["execute"], "tag": a.get("tag"), "devices": a.get("devices"),
+                                "vmstate": a.get("vmstate")}, sort_keys=True) + "\n")
+    elif cmd["execute"] == "query-jobs":
+        ret = jobs
+    elif cmd["execute"] == "job-dismiss":
+        jobs[:] = [j for j in jobs if j["id"] != a["id"]]
+    elif cmd["execute"] == "quit":
+        with open(saida, "a") as s:
+            s.write("quit\n")
+    elif cmd["execute"] == "migrate":  # "hibernação": grava o estado no arquivo e pausa
         with open(cmd["arguments"]["uri"][len("file:"):], "wb") as s:
             s.write(b"estado-da-maquina")
         pausada = True

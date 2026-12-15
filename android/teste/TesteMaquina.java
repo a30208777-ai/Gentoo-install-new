@@ -26,6 +26,9 @@ public class TesteMaquina {
         ok(s.contains("-M virt") && s.contains("-cpu max") && s.contains("-m 2048M") && s.contains("-smp 3"), "máquina virt arm64 com RAM/CPU");
         ok(s.contains("-bios /fw/edk2-aarch64-code.fd") && s.contains("-L /fw"), "firmware UEFI");
         ok(s.contains("file=/d/gsd-arm64.iso") && s.contains("scsi-cd,drive=cd,bootindex=1"), "ISO como CD");
+        ok(s.contains("id=hd,node-name=disco,"), "disco com nome (snapshots de cada passo)");
+        ok(String.join(" ", Maquina.apagarSnapshot(new File("/q/qemu-img"), new File("/d/disco.qcow2"), "gsd-area"))
+                .equals("/q/qemu-img snapshot -d gsd-area /d/disco.qcow2"), "apaga passo com qemu-img");
         ok(s.contains("file=/vm/disco.qcow2") && s.contains("bootindex=0"), "disco do usuário primeiro");
         ok(!s.contains("-vnc") && s.contains("-display none") && s.contains("-qmp tcp:127.0.0.1:4444,server=on,wait=off"),
                 "sem VNC: print e toque pelo QMP, só no próprio celular");

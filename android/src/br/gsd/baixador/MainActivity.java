@@ -134,8 +134,9 @@ public class MainActivity extends Activity {
         raiz.addView(naTv);
         raiz.addView(desligarVm);
         raiz.addView(botao("Ver o log da máquina (boot)", v -> verLogVm()));
-        esquecerEstado = botao("Esquecer a inicialização salva (ligar do zero)", v -> {
+        esquecerEstado = botao("Esquecer o estado salvo (ligar do zero)", v -> {
             new Estado(VmService.pastaVm(this)).apagar();
+            new Thread(() -> VmService.apagarSnapshots(this), "esquecer").start();
             atualizarVm();
         });
         raiz.addView(esquecerEstado);
@@ -615,9 +616,9 @@ public class MainActivity extends Activity {
                     : "baixe a gsd-arm64.iso acima");
             t.append("\nDisco: ").append(disco.exists() ? Escolha.humano(disco.length()) + " usados" : "ainda não criado");
             Estado est = new Estado(VmService.pastaVm(this));
-            t.append("\nInicialização: ").append(est.existe()
-                    ? "salva (" + Escolha.humano(est.bin.length()) + ") — liga em segundos"
-                    : "ainda não salva — o app salva sozinho quando o Gentoo terminar de ligar");
+            t.append("\nEstado salvo: ").append(est.existe()
+                    ? Estado.nome(est.passo()) + " — continua daqui (se o disco não mudou depois)"
+                    : "nenhum ainda — o app salva a cada passo do boot e ao desligar");
             if (!VmService.avisoEstado().isEmpty()) t.append("\n").append(VmService.avisoEstado());
         }
         vmInfo.setText(t);

@@ -17,6 +17,9 @@ public final class Maquina {
     /** id da virtio-gpu no QEMU (o screendump pede a tela dela por esse nome) */
     public static final String PLACA = "gpu";
 
+    /** Nome do disco dentro do QEMU (os snapshots gravam a memória nele). */
+    static final String NO_DISCO = "disco";
+
     private Maquina() {
     }
 
@@ -76,7 +79,8 @@ public final class Maquina {
         c.add("usb-tablet");
         // disco do usuário primeiro: se ainda estiver vazio, o UEFI cai no CD (a ISO)
         c.add("-drive");
-        c.add("if=none,id=hd,format=qcow2,cache=writeback,discard=unmap,file=" + disco.getPath());
+        // node-name: o nome que os snapshots de cada passo usam (memória + disco juntos)
+        c.add("if=none,id=hd,node-name=" + NO_DISCO + ",format=qcow2,cache=writeback,discard=unmap,file=" + disco.getPath());
         c.add("-device");
         c.add("virtio-blk-pci,drive=hd,bootindex=0");
         if (iso != null) {
@@ -107,6 +111,17 @@ public final class Maquina {
         }
         c.add("-monitor");
         c.add("none");
+        return c;
+    }
+
+    /** Apaga um snapshot (passo salvo) do disco com a máquina desligada. */
+    public static List<String> apagarSnapshot(File qemuImg, File disco, String tag) {
+        List<String> c = new ArrayList<>();
+        c.add(qemuImg.getPath());
+        c.add("snapshot");
+        c.add("-d");
+        c.add(tag);
+        c.add(disco.getPath());
         return c;
     }
 
