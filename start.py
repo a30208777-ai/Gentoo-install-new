@@ -329,6 +329,7 @@ class TelaBase:
         self.png_cache = (-1, b"")
         self.vivo = False
         self.clientes = set()          # páginas conectadas por WebSocket
+        self.ultimo_pedido = time.monotonic()  # última vez que alguém pediu a tela (/frame)
         self.foco = (0, 0)             # último toque/mouse: essa região vai primeiro
         self.fila_teclas = queue.Queue()
         self.ultima_entrada = 0.0
@@ -381,7 +382,10 @@ class TelaBase:
 
     def intervalo(self):
         """Mexeu agora há pouco: prints rápidos; parado: mais devagar (a página recebe o tique)."""
-        return 0.1 if time.monotonic() - self.ultima_entrada < 3 else 0.4
+        agora = time.monotonic()
+        if not self.clientes and agora - self.ultimo_pedido > 5 and agora - self.ultima_entrada > 5:
+            return 2.0  # ninguém olhando (o APK mostra a placa direto): sobra processador para o Linux
+        return 0.1 if agora - self.ultima_entrada < 3 else 0.4
 
     def recorte(self, x, y, w, h):
         """Pixels (R,G,B,X) de uma região (chamar com self.cond)."""
@@ -389,6 +393,7 @@ class TelaBase:
         return b"".join(bytes(self.fb[((y + r) * W + x) * 4:((y + r) * W + x + w) * 4]) for r in range(h))
 
     def frame_png(self):
+        self.ultimo_pedido = time.monotonic()
         with self.cond:
             if self.png_cache[0] != self.quadro:
                 self.png_cache = (self.quadro, png(self.largura, self.altura, self.fb))
@@ -629,6 +634,17 @@ class PrintDireto:
         if hasattr(x, "XSetIOErrorExitHandler"):
             x.XSetIOErrorExitHandler.argtypes = [ctypes.c_void_p, tipo_erro, ctypes.c_void_p]
         self.nome, self.ambiente, self.d = display.encode(), ambiente, None
+        # o mouse usa a MESMA conexão (XTEST, sem abrir programa nenhum): uma trava entre os dois
+        self.trava = threading.Lock()
+        self.xtest = None
+        try:
+            t = ctypes.CDLL(ctypes.util.find_library("Xtst") or "libXtst.so.6")
+            t.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+            t.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+            self.xtest = t
+        except OSError:
+            pass
+        x.XFlush.argtypes = [ctypes.c_void_p]
 
     def _perdeu(self):
         self.d = None  # o X caiu (ou reiniciou): a próxima tentativa abre de novo
@@ -644,7 +660,28 @@ class PrintDireto:
             self.x.XSetIOErrorExitHandler(d, self._io, None)
         self.d, self.raiz = d, self.x.XDefaultRootWindow(d)
 
+    def mouse(self, x, y, botoes_mudados):
+        """Move o mouse e aperta/solta botões direto no X (microssegundos, sem o xdotool).
+        botoes_mudados: [(número do botão do X, apertado?)]. False se não deu (usa o xdotool)."""
+        if not self.xtest:
+            return False
+        with self.trava:
+            if not self.d:
+                try:
+                    self.abrir()
+                except ConnectionError:
+                    return False
+            self.xtest.XTestFakeMotionEvent(self.d, -1, x, y, 0)
+            for num, apertado in botoes_mudados:
+                self.xtest.XTestFakeButtonEvent(self.d, num, 1 if apertado else 0, 0)
+            self.x.XFlush(self.d)
+            return bool(self.d)
+
     def tirar(self):
+        with self.trava:
+            return self._tirar()
+
+    def _tirar(self):
         if not self.d:
             self.abrir()
         w, h = self.x.XDisplayWidth(self.d, 0), self.x.XDisplayHeight(self.d, 0)
@@ -756,12 +793,14 @@ class TelaX(TelaBase):
         x = max(0, min(max(self.largura, 1) - 1, int(x)))
         y = max(0, min(max(self.altura, 1) - 1, int(y)))
         self.foco = (x, y)
-        args = ["mousemove", str(x), str(y)]
-        for i, num in enumerate(("1", "2", "3", "4", "5")):
-            bit = 1 << i
-            if (botoes & bit) != (self.botoes & bit):
-                args += ["mousedown" if botoes & bit else "mouseup", num]
+        mudados = [(i + 1, bool(botoes & (1 << i))) for i in range(5) if (botoes ^ self.botoes) & (1 << i)]
         self.botoes = botoes
+        # rápido: XTEST pela conexão que já tira o print (o toque chega na hora, sem fila)
+        if self.direto and self.direto.mouse(x, y, mudados):
+            return
+        args = ["mousemove", str(x), str(y)]
+        for num, apertado in mudados:
+            args += ["mousedown" if apertado else "mouseup", str(num)]
         self.executar(args)
 
     def nome(self, k, apertada):

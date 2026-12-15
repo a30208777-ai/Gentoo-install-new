@@ -376,6 +376,12 @@ final class Tela {
                     dormir((Long) item);
                     continue;
                 }
+                if (item instanceof Movimento) {
+                    // vários movimentos seguidos (o dedo arrastando): só o último importa — sem fila
+                    // atrasando o toque enquanto o QEMU tira o print da tela
+                    while (fila.peek() instanceof Movimento) item = fila.poll();
+                    item = ((Movimento) item).json;
+                }
                 JSONObject r = comando((String) item);
                 if (r == null) break;
                 if (((String) item).contains("\"key\"")) dormir(INTERVALO_TECLA_MS);
@@ -388,6 +394,20 @@ final class Tela {
     private void mandar(JSONArray eventos) {
         ultimaEntrada = System.currentTimeMillis();
         fila.add("{\"execute\":\"input-send-event\",\"arguments\":{\"events\":" + eventos + "}}");
+    }
+
+    /** Um movimento do mouse sem botão: pode ser trocado pelo próximo se ainda estiver na fila. */
+    static final class Movimento {
+        final String json;
+
+        Movimento(String json) {
+            this.json = json;
+        }
+    }
+
+    private void mover(JSONArray eventos) {
+        ultimaEntrada = System.currentTimeMillis();
+        fila.add(new Movimento("{\"execute\":\"input-send-event\",\"arguments\":{\"events\":" + eventos + "}}"));
     }
 
     void ponteiro(int x, int y, int novos) throws JSONException {
@@ -408,8 +428,10 @@ final class Tela {
                         new JSONObject().put("down", (novos & bit) != 0).put("button", nomes[i])));
             }
         }
+        boolean soMover = ev.length() == 2; // nenhum botão mudou
         botoes = novos;
-        mandar(ev);
+        if (soMover) mover(ev);
+        else mandar(ev);
     }
 
     void fisica(int code, boolean apertada) {

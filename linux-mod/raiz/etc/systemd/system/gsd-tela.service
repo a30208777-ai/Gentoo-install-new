@@ -13,11 +13,9 @@ StartLimitIntervalSec=0
 ExecStart=/linux-mod/bin/gsd-tela
 Restart=always
 RestartSec=200ms
-# prioridade máxima: nunca é o escolhido quando falta memória, e ganha o processador primeiro
+# nunca é o escolhido quando falta memória (o processador fica dividido por igual com a
+# área de trabalho: prioridade alta aqui deixava o toque e as janelas lentos)
 OOMScoreAdjust=-1000
-Nice=-10
-CPUWeight=1000
-IOWeight=1000
 StandardOutput=append:/var/log/gsd-tela.log
 StandardError=append:/var/log/gsd-tela.log
 
