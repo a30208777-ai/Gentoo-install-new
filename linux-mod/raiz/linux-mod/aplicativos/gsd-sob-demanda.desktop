@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Gentoo sob demanda
+Comment=Baixa o Gentoo para /GENTOO sem mexer no boot (o CMD passa a usar o Gentoo)
+Exec=gsd-sob-demanda
+Icon=/linux-mod/icones/gsd-sob-demanda.svg
+Terminal=false
+Categories=GSD;System;

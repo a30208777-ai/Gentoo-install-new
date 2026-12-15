@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=CMD
+Comment=Terminal (usa o Gentoo quando o Gentoo sob demanda estiver pronto)
+Exec=gsd-cmd
+Icon=/linux-mod/icones/gsd-cmd.svg
+Terminal=false
+Categories=GSD;System;

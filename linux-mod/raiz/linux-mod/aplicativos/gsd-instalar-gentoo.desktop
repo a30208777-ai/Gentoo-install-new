@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Instalar o Gentoo
+Comment=Instala o Gentoo num disco e o computador passa a ligar nele
+Exec=gsd-instalar-gentoo
+Icon=/linux-mod/icones/gsd-instalar-gentoo.svg
+Terminal=false
+Categories=GSD;System;

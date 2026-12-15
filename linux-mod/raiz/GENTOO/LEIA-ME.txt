@@ -1,0 +1,2 @@
+Aqui fica o Gentoo sob demanda (botão "Gentoo sob demanda" na área de trabalho).
+O computador continua ligando o Linux mod; o CMD entra no Gentoo.

@@ -1,0 +1,110 @@
+#!/bin/bash
+# gsd-placa — o "driver" de vídeo do Linux mod: escolhe com qual placa o X liga.
+#   gsd-placa decidir   no boot: a melhor placa que o kernel achou
+#   gsd-placa real      a placa de verdade (virtio-gpu no QEMU/APK; qualquer DRM num PC)
+#   gsd-placa fb        só framebuffer (/dev/fb0), quando não tem DRM
+#   gsd-placa falsa     placa FALSA (driver "dummy"): a imagem sai só pelo /opt -> site/TV/APK
+# O X sozinho às vezes escolhe a placa errada no QEMU (a ramfb/simpledrm em vez da virtio-gpu)
+# e a área de trabalho fica numa tela que ninguém vê. Aqui a placa é escrita no xorg.conf.d.
+# A escolha fica em /run/gsd/placa (real/falsa) e /run/gsd/driver (o detalhe).
+set -u
+CONF=/etc/X11/xorg.conf.d/10-gsd-placa.conf
+ANTIGO=/etc/X11/xorg.conf.d/10-gsd-placa-falsa.conf
+mkdir -p /run/gsd /etc/X11/xorg.conf.d
+
+driver_de() { basename "$(readlink -f "/sys/class/drm/$1/device/driver" 2>/dev/null)" 2>/dev/null; }
+
+melhor_card() { # virtio-gpu > outra placa DRM > simpledrm/efifb
+	local c d melhor="" nota=0 n
+	for c in /sys/class/drm/card[0-9]; do
+		[ -e "$c" ] || continue
+		c=$(basename "$c"); d=$(driver_de "$c")
+		case "$d" in
+			virtio_gpu | virtio-pci) n=3 ;;
+			simple-framebuffer | simpledrm | efi-framebuffer | ramfb | "") n=1 ;;
+			*) n=2 ;;
+		esac
+		[ "$n" -gt "$nota" ] && { nota=$n; melhor=$c; }
+	done
+	echo "$melhor"
+}
+
+real() {
+	local c d
+	rm -f "$ANTIGO"
+	c=$(melhor_card)
+	if [ -z "$c" ]; then fb; return; fi
+	d=$(driver_de "$c")
+	cat >"$CONF" <<-FIM
+	# Placa de vídeo do GSD (gerada pelo /opt/gsd/gsd-placa — não edite): $c ($d)
+	Section "Device"
+	    Identifier "gsd-placa"
+	    Driver "modesetting"
+	    Option "kmsdev" "/dev/dri/$c"
+	    Option "AccelMethod" "none"
+	EndSection
+	FIM
+	echo real >/run/gsd/placa
+	echo "real $c $d" >/run/gsd/driver
+}
+
+fb() {
+	rm -f "$ANTIGO"
+	if [ ! -e /dev/fb0 ]; then falsa; return; fi
+	cat >"$CONF" <<-'FIM'
+	# Placa de vídeo do GSD: só framebuffer (gerada pelo /opt/gsd/gsd-placa — não edite)
+	Section "Device"
+	    Identifier "gsd-placa-fb"
+	    Driver "fbdev"
+	    Option "fbdev" "/dev/fb0"
+	EndSection
+	FIM
+	echo real >/run/gsd/placa
+	echo "fb /dev/fb0" >/run/gsd/driver
+}
+
+falsa() {
+	rm -f "$ANTIGO"
+	cat >"$CONF" <<-'FIM'
+	# Placa de vídeo FALSA do GSD (gerada pelo /opt/gsd/gsd-placa — não edite)
+	# O X desenha na memória; o /opt/gsd tira o print e manda para o site/TV/APK.
+	Section "Device"
+	    Identifier "gsd-placa-falsa"
+	    Driver "dummy"
+	    VideoRam 256000
+	EndSection
+	Section "Monitor"
+	    Identifier "gsd-monitor-falso"
+	    HorizSync 5.0-1000.0
+	    VertRefresh 5.0-200.0
+	    Modeline "1280x720" 74.25 1280 1390 1430 1650 720 725 730 750 +hsync +vsync
+	EndSection
+	Section "Screen"
+	    Identifier "gsd-tela-falsa"
+	    Device "gsd-placa-falsa"
+	    Monitor "gsd-monitor-falso"
+	    DefaultDepth 24
+	    SubSection "Display"
+	        Depth 24
+	        Modes "1280x720"
+	    EndSubSection
+	EndSection
+	FIM
+	echo falsa >/run/gsd/placa
+	echo "falsa dummy" >/run/gsd/driver
+}
+
+case "${1:-decidir}" in
+real) real ;;
+fb) fb ;;
+falsa) falsa ;;
+decidir)
+	if grep -qw 'gsd.placa=falsa' /proc/cmdline; then falsa; exit 0; fi
+	modprobe -q virtio_gpu 2>/dev/null || true
+	# o driver da placa pode demorar um pouco para aparecer
+	for _ in $(seq 20); do [ -n "$(melhor_card)" ] && break; sleep 0.5; done
+	real
+	;;
+*) echo "uso: gsd-placa decidir|real|fb|falsa" >&2; exit 2 ;;
+esac
+cat /run/gsd/driver

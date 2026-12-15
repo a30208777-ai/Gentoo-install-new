@@ -1,0 +1,72 @@
+#!/bin/bash
+# gsd-dados ligar — o disco de dados do Linux mod. Nele ficam, nos 2 sistemas:
+#   home/     a pasta do usuário (/home no Linux mod e no Gentoo)
+#   GENTOO/   o Gentoo sob demanda (/GENTOO)
+#   config/   configurações compartilhadas (idioma, fuso, teclado, redes do NetworkManager)
+#   programas/ a lista dos programas instalados
+# Na máquina virtual (APK/start.py) um disco TOTALMENTE vazio é formatado sozinho.
+# Num computador de verdade nada é formatado: só usa o disco que já tiver o nome GSD-DADOS.
+set -u
+. /linux-mod/lib/mod.sh
+mkdir -p /run/gsd "$DADOS"
+ROTULO=GSD-DADOS
+
+midia_live() { findmnt -no SOURCE /run/live/medium 2>/dev/null | sed 's/[0-9]*$//;s/p$//'; }
+vazio() { # disco sem partição, sem sistema de arquivos e com o começo todo zerado
+	local d=$1
+	[ "$(lsblk -no NAME "$d" | wc -l)" = 1 ] || return 1
+	[ -z "$(blkid -p -o value -s TYPE "$d" 2>/dev/null)$(blkid -p -o value -s PTTYPE "$d" 2>/dev/null)" ] || return 1
+	[ "$(head -c 4194304 "$d" 2>/dev/null | tr -d '\0' | head -c 1 | wc -c)" = 0 ]
+}
+
+ligar() {
+	local dev live d
+	dev=$(blkid -L "$ROTULO" 2>/dev/null || true)
+	if [ -z "$dev" ] && na_maquina_virtual; then
+		live=$(midia_live)
+		while read -r d tipo ro; do
+			[ "$tipo" = disk ] && [ "$ro" = 0 ] && [ "$d" != "$live" ] || continue
+			if vazio "$d"; then
+				echo "gsd-dados: formatando o disco vazio $d ($ROTULO)"
+				mkfs.ext4 -q -F -L "$ROTULO" -m 1 "$d" && dev=$d && break
+			fi
+		done < <(lsblk -dpno NAME,TYPE,RO)
+	fi
+	if [ -z "$dev" ]; then
+		echo "memoria" >/run/gsd/dados
+		echo "gsd-dados: sem disco de dados: /home e /GENTOO ficam na memória (somem ao desligar)"
+		mkdir -p "$DADOS"/{config/NetworkManager,programas}
+		return 0
+	fi
+	mount -o noatime "$dev" "$DADOS" || { echo "memoria" >/run/gsd/dados; return 0; }
+	if [ -e "$DADOS/.instalar-gentoo" ]; then
+		# a pessoa mandou instalar o Gentoo NESTE disco: ele não pode ficar em uso.
+		# Vale só para este boot: se ela desistir, no próximo o disco volta ao normal.
+		rm -f "$DADOS/.instalar-gentoo"
+		umount "$DADOS"
+		echo "$dev" >/run/gsd/instalar
+		echo "memoria" >/run/gsd/dados
+		echo "gsd-dados: $dev vai receber o Gentoo instalado (não montado)"
+		mkdir -p "$DADOS"/{config/NetworkManager,programas}
+		return 0
+	fi
+	echo "disco $dev" >/run/gsd/dados
+	mkdir -p "$DADOS"/{home,GENTOO,config/NetworkManager,programas}
+	chmod 0700 "$DADOS/config/NetworkManager"
+	# primeira vez: a pasta do usuário do live vai para o disco
+	[ -d "$DADOS/home/gentoo" ] || cp -a /home/gentoo "$DADOS/home/"
+	mount --bind "$DADOS/home" /home
+	mount --bind "$DADOS/GENTOO" "$GENTOO"
+	mount --bind "$DADOS/config/NetworkManager" /etc/NetworkManager/system-connections
+}
+
+case "${1:-ligar}" in
+ligar)
+	ligar
+	# ícones e painel do GSD sempre na versão desta ISO; o resto do usuário fica como está
+	/linux-mod/bin/gsd-area-de-trabalho /home/gentoo
+	/linux-mod/bin/gsd-sincronizar aplicar || true
+	;;
+estado) cat /run/gsd/dados 2>/dev/null || echo desconhecido ;;
+*) echo "uso: gsd-dados ligar|estado" >&2; exit 2 ;;
+esac

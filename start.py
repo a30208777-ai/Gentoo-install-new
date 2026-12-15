@@ -1223,6 +1223,9 @@ function lerBoot(log){
     if(/BdsDxe: (loading|starting)/.test(t)){pct=Math.max(pct,10);txt='Carregando o GRUB e o Linux…';}
     else if(/OpenRC .* is starting up/.test(t)){pct=Math.max(pct,30);txt='Iniciando o Gentoo…';}
     else if(/^\* .*\.\.\.$/.test(t)&&!/WARNING/.test(t)){passos++;ultimo=t.replace(/^\* /,'').replace(/\s*\.\.\.$/,'');txt=ultimo+'…';}
+    else if(/Welcome to .*(Debian|Linux)|systemd\[1\]: .*(Debian|running in system mode)/.test(t)){pct=Math.max(pct,30);txt='Iniciando o Linux mod…';}
+    else if(/^\[\s*OK\s*\] (Started|Finished|Reached target|Mounted) /.test(t)){ // systemd (Linux mod)
+      passos++;ultimo=t.replace(/^\[\s*OK\s*\] (Started|Finished|Reached target|Mounted) /,'').replace(/\.$/,'');txt=ultimo+'…';}
     else if(/login:/.test(t)){pct=Math.max(pct,92);txt='Abrindo a área de trabalho…';}
     else if(/UEFI Interactive Shell/.test(t)){ // o firmware não achou nada para ligar
       txt='O firmware não achou a ISO nem o Gentoo no disco';
@@ -1230,8 +1233,8 @@ function lerBoot(log){
         +'espere o download da gsd-arm64.iso terminar no app e ligue de novo');
     }
     if(ERRO.test(t)&&!IGNORAR.test(t)){ // "[ !! ]" sozinho = o passo anterior falhou
-      const resto=t.replace(/\[ !! \]/,'').replace(/^\*\s*/,'').trim();
-      erros.push(ultimo&&!/^\* /.test(t)?ultimo+(resto?' — '+resto:''):resto);
+      const resto=t.replace(/\[ !! \]/,'').replace(/^\[FAILED\]\s*/,'').replace(/^Failed to start /,'não ligou: ').replace(/^\*\s*/,'').trim();
+      erros.push(ultimo&&!/^\* |^\[FAILED\]/.test(t)?ultimo+(resto?' — '+resto:''):resto);
     }
   }
   let esperado=20; try{esperado=+localStorage.getItem('gsd_passos')||20;}catch(e){}

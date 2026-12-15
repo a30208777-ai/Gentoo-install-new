@@ -1,0 +1,39 @@
+#!/bin/bash
+# gsd-programas — os programas instalados valem nos 2 sistemas.
+#   salvar      (sozinho, depois de cada apt) guarda os programas do Linux mod que não vêm na ISO
+#   restaurar   (no boot) reinstala esses programas: o Linux mod é ao vivo e esqueceria tudo
+#   listar      mostra os programas do Linux mod e do Gentoo sob demanda
+#   instalar X  instala no Linux mod (apt) e anota
+set -u
+. /linux-mod/lib/mod.sh
+LISTA="$DADOS/programas/linux-mod.lista"
+BASE=/linux-mod/lib/programas-base.lista
+
+case "${1:-listar}" in
+salvar)
+	[ -e /run/gsd/dados ] && [ -s "$BASE" ] || exit 0
+	mkdir -p "$(dirname "$LISTA")"
+	comm -13 "$BASE" <(apt-mark showmanual 2>/dev/null | sort) >"$LISTA.novo" && mv "$LISTA.novo" "$LISTA"
+	;;
+restaurar)
+	[ -s "$LISTA" ] || exit 0
+	for _ in $(seq 30); do getent hosts deb.debian.org >/dev/null && break; sleep 10; done
+	apt-get update -q && xargs -a "$LISTA" apt-get install -y -q --no-install-recommends
+	;;
+listar)
+	echo "== Linux mod (Debian) =="
+	if [ -s "$LISTA" ]; then cat "$LISTA"; else echo "(só os da ISO)"; fi
+	echo
+	echo "== Gentoo sob demanda =="
+	if [ -s "$GENTOO/var/lib/portage/world" ]; then cat "$GENTOO/var/lib/portage/world"
+	elif [ -e "$GENTOO/etc/gentoo-release" ]; then echo "(só a base do stage3)"
+	else echo "(o Gentoo sob demanda ainda não foi instalado)"; fi
+	;;
+instalar)
+	shift; [ $# -gt 0 ] || { echo "uso: gsd-programas instalar PROGRAMA..." >&2; exit 2; }
+	[ "$(id -u)" = 0 ] || exec doas -n "$0" instalar "$@"
+	apt-get update -q && apt-get install -y "$@"
+	"$0" salvar
+	;;
+*) echo "uso: gsd-programas salvar|restaurar|listar|instalar X" >&2; exit 2 ;;
+esac

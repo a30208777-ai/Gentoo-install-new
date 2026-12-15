@@ -1,0 +1,36 @@
+#!/bin/bash
+# gsd-instalar-gentoo — botão "Instalar o Gentoo": instala o Gentoo num disco e MUDA O BOOT para ele
+# (diferente do "Gentoo sob demanda", que só guarda o Gentoo em /GENTOO).
+# Usa o mesmo instalador do GSD (gsd-instalar-base), com os arquivos do GSD do Gentoo.
+set -u
+. /linux-mod/lib/mod.sh
+como_root "$@"
+T="Instalar o Gentoo"
+export GSD_ORIGEM=/linux-mod/sistema-gentoo GNUPGHOME=/run/gsd/gnupg
+mkdir -p "$GNUPGHOME"; chmod 0700 "$GNUPGHOME"; cp -a /linux-mod/lib/gnupg/. "$GNUPGHOME/" 2>/dev/null || true
+gpg --batch --list-keys releng@gentoo.org >/dev/null 2>&1 \
+	|| gpg --batch --auto-key-locate=clear,nodefault,wkd --locate-key releng@gentoo.org >/dev/null 2>&1 || true
+
+# o disco que vai receber o Gentoo foi liberado no boot (era o disco de dados)
+if [ -s /run/gsd/instalar ]; then
+	export GSD_DISCO
+	GSD_DISCO=$(cat /run/gsd/instalar)
+	exec /linux-mod/bin/gsd-instalar-base
+fi
+
+DADOS_DEV=$(awk '$1=="disco"{print $2}' /run/gsd/dados 2>/dev/null)
+OUTROS=$(lsblk -dpno NAME,TYPE,RO | awk -v d="${DADOS_DEV:-x}" -v l="$(findmnt -no SOURCE /run/live/medium 2>/dev/null | sed 's/[0-9]*$//;s/p$//')" \
+	'$2=="disk" && $3==0 && $1!=d && $1!=l {print $1}')
+if [ -n "$DADOS_DEV" ] && [ -z "$OUTROS" ]; then
+	# só tem o disco de dados (é o caso do APK): ele está em uso pelo /home e pelo /GENTOO
+	gsd_perguntar_sn "$T" "O único disco ($DADOS_DEV) guarda os dados do Linux mod (sua pasta e o /GENTOO).
+Para instalar o Gentoo nele, TUDO nele será APAGADO: o Linux mod reinicia sem usar o disco e a instalação abre sozinha.
+Depois disso o computador passa a ligar o Gentoo instalado.
+
+Reiniciar e instalar?" || exit 0
+	touch /linux-mod/dados/.instalar-gentoo; sync
+	systemctl reboot
+	exit 0
+fi
+export GSD_EXCLUIR="$DADOS_DEV"
+exec /linux-mod/bin/gsd-instalar-base

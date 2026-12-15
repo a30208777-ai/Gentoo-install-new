@@ -1,0 +1,160 @@
+#!/bin/bash
+# gsd-area-de-trabalho PASTA_DO_USUARIO — monta a área de trabalho leve do Linux mod (LXDE):
+# os 6 botões na tela e no painel, papel de parede, sem perguntar "executar?" ao abrir os botões.
+# Os botões e o painel do GSD são sempre trocados pela versão da ISO; o resto do usuário fica.
+set -u
+H=${1:?uso: gsd-area-de-trabalho /home/USUARIO}
+U=$(basename "$H")
+APPS=(gsd-instalar-gentoo gsd-sob-demanda gsd-navegador gsd-cmd gsd-configuracoes gsd-internet)
+mkdir -p "$H/Desktop" "$H/.config/pcmanfm/LXDE" "$H/.config/libfm" "$H/.config/lxpanel/LXDE/panels" \
+	"$H/.config/lxsession/LXDE" "$H/.config/lxterminal"
+for a in "${APPS[@]}"; do
+	install -m 0755 "/linux-mod/aplicativos/$a.desktop" "$H/Desktop/$a.desktop"
+	ln -sf "/linux-mod/aplicativos/$a.desktop" "/usr/share/applications/$a.desktop" 2>/dev/null || true
+done
+# ícones da área de trabalho em ordem (1 coluna à esquerda)
+{
+	y=12
+	for a in "${APPS[@]}"; do printf '[%s.desktop]\nx=16\ny=%d\n\n' "$a" "$y"; y=$((y + 96)); done
+} >"$H/.config/pcmanfm/LXDE/desktop-items-0.conf"
+cat >"$H/.config/pcmanfm/LXDE/pcmanfm.conf" <<'FIM'
+[config]
+bm_open_method=0
+
+[desktop]
+wallpaper_mode=color
+wallpaper_common=1
+desktop_bg=#2b2840
+desktop_fg=#ffffff
+desktop_shadow=#000000
+desktop_font=Sans 11
+show_wm_menu=0
+sort=mtime;ascending;
+show_documents=0
+show_trash=0
+show_mounts=0
+
+[ui]
+always_show_tabs=0
+FIM
+# abrir os botões direto, sem a pergunta "executar este arquivo?"
+cat >"$H/.config/libfm/libfm.conf" <<'FIM'
+[config]
+single_click=1
+quick_exec=1
+terminal=lxterminal -e %s
+
+[ui]
+big_icon_size=48
+FIM
+cat >"$H/.config/lxsession/LXDE/desktop.conf" <<'FIM'
+[Session]
+window_manager=openbox
+polkit/command=lxpolkit
+clipboard/command=lxclipboard
+xsettings_manager/command=build-in
+
+[GTK]
+sNet/ThemeName=Adwaita
+sNet/IconThemeName=Adwaita
+sGtk/FontName=Sans 10
+iGtk/ToolbarIconSize=3
+iGtk/ButtonImages=1
+iGtk/MenuImages=1
+FIM
+cat >"$H/.config/lxsession/LXDE/autostart" <<'FIM'
+@lxpanel --profile LXDE
+@pcmanfm --desktop --profile LXDE
+@nm-applet
+@xset s off -dpms
+@sh -c '. /linux-mod/dados/config/sistema.conf 2>/dev/null; setxkbmap "${TECLADO:-br}"'
+@sh -c '[ -s /run/gsd/instalar ] && exec /linux-mod/bin/gsd-instalar-gentoo'
+FIM
+cat >"$H/.config/lxpanel/LXDE/panels/panel" <<'FIM'
+Global {
+  edge=bottom
+  align=left
+  margin=0
+  widthtype=percent
+  width=100
+  height=32
+  transparent=1
+  tintcolor=#1d1b2e
+  alpha=255
+  background=0
+  usefontcolor=1
+  fontcolor=#ffffff
+  setdocktype=1
+  setpartialstrut=1
+  autohide=0
+  iconsize=26
+}
+Plugin {
+  type=menu
+  Config {
+    image=/linux-mod/icones/gsd.svg
+    system {
+    }
+    separator {
+    }
+    item {
+      command=run
+    }
+    separator {
+    }
+    item {
+      image=system-log-out
+      command=logout
+    }
+  }
+}
+Plugin {
+  type=launchbar
+  Config {
+    Button {
+      id=gsd-instalar-gentoo.desktop
+    }
+    Button {
+      id=gsd-sob-demanda.desktop
+    }
+    Button {
+      id=gsd-navegador.desktop
+    }
+    Button {
+      id=gsd-cmd.desktop
+    }
+    Button {
+      id=gsd-configuracoes.desktop
+    }
+    Button {
+      id=gsd-internet.desktop
+    }
+  }
+}
+Plugin {
+  type=taskbar
+  expand=1
+  Config {
+    tooltips=1
+    IconsOnly=0
+    FlatButton=0
+  }
+}
+Plugin {
+  type=tray
+  Config {
+  }
+}
+Plugin {
+  type=dclock
+  Config {
+    ClockFmt=%H:%M
+    TooltipFmt=%A, %d de %B
+    BoldFont=1
+  }
+}
+FIM
+[ -e "$H/.config/lxterminal/lxterminal.conf" ] || printf '[general]\nfontname=Monospace 11\nbgcolor=#1e1e2e\nfgcolor=#e0e0e0\nscrollback=5000\n' >"$H/.config/lxterminal/lxterminal.conf"
+# o mesmo diretório "Área de Trabalho" para os programas que perguntam
+printf 'XDG_DESKTOP_DIR="$HOME/Desktop"\n' >"$H/.config/user-dirs.dirs"
+chown -R "$U:$U" "$H" 2>/dev/null || chown -R 1000:1000 "$H"

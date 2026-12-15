@@ -1,0 +1,13 @@
+[Unit]
+Description=GSD: tela da área de trabalho para o site/TV/APK (/opt/gsd)
+After=gsd-placa.service display-manager.service network.target
+
+[Service]
+ExecStart=/linux-mod/bin/gsd-tela
+Restart=always
+RestartSec=2
+StandardOutput=append:/var/log/gsd-tela.log
+StandardError=append:/var/log/gsd-tela.log
+
+[Install]
+WantedBy=graphical.target

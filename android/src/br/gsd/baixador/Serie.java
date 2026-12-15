@@ -14,11 +14,12 @@ import java.nio.charset.StandardCharsets;
 final class Serie {
 
     /** Liga a área de trabalho quando ela não ligou sozinha: os mesmos comandos que se digita à mão.
-     *  Só usa a placa falsa se o Gentoo não achou placa de vídeo nenhuma (/dev/dri/card0). */
+     *  O gsd-placa escolhe a placa (a virtio-gpu; a falsa só se não tiver placa nenhuma). Vale no Linux
+     *  mod (systemd: o rc-service de lá traduz para systemctl) e no Gentoo (OpenRC). */
     static final String[] LIGAR_AREA_DE_TRABALHO = {
             "",
             "gentoo",
-            "doas sh -c '[ -e /dev/dri/card0 ] || /opt/gsd/gsd-placa falsa;"
+            "doas sh -c '/opt/gsd/gsd-placa decidir;"
                     + " mkdir -p /etc/lightdm/lightdm.conf.d;"
                     + " printf \"[LightDM]\\nlogind-check-graphical=false\\n\""
                     + " >/etc/lightdm/lightdm.conf.d/10-gsd-placa-falsa.conf;"
@@ -42,8 +43,10 @@ final class Serie {
             "exit",
     };
 
-    /** Comando que responde "GSD-SESSAO=N": N sessões da área de trabalho (XFCE) abertas. */
-    static final String[] VER_SESSAO = {"", "gentoo", "echo GSD-SESSAO=$(pgrep -cx xfce4-session)", "exit"};
+    /** Comando que responde "GSD-SESSAO=N": N sessões da área de trabalho abertas (LXDE no Linux mod,
+     *  XFCE no Gentoo). */
+    static final String[] VER_SESSAO = {"", "gentoo",
+            "echo GSD-SESSAO=$(pgrep -cx 'lxsession|xfce4-session')", "exit"};
 
     /** Quantas sessões da área de trabalho estão abertas (-1 = não deu para saber). */
     static int sessoes(String saida) {

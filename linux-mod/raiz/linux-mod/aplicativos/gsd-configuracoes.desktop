@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Configurações
+Comment=Teclado, idioma, fuso, internet, tela, placa de vídeo e programas
+Exec=gsd-configuracoes
+Icon=/linux-mod/icones/gsd-configuracoes.svg
+Terminal=false
+Categories=GSD;System;

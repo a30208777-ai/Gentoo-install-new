@@ -1,0 +1,85 @@
+#!/bin/bash
+# gsd-sob-demanda — botão "Gentoo sob demanda": baixa o Gentoo mais recente (stage3) para /GENTOO.
+# NÃO mexe no boot: o computador continua ligando o Linux mod. O Gentoo é usado pelo CMD
+# (o terminal entra no Gentoo) e os arquivos ficam guardados em /GENTOO, no disco de dados.
+set -uo pipefail
+. /linux-mod/lib/mod.sh
+como_root "$@"
+LOG=/var/log/gsd-sob-demanda.log
+T="Gentoo sob demanda"
+
+if gentoo_pronto; then
+	gsd_avisar "$T" "O Gentoo sob demanda já está pronto em /GENTOO. Abra o CMD: o terminal usa o Gentoo."
+	exit 0
+fi
+if [ "$(cat /run/gsd/dados 2>/dev/null)" = memoria ]; then
+	gsd_perguntar_sn "$T" "Não tem disco de dados: o Gentoo vai ficar na MEMÓRIA e some quando desligar. Continuar mesmo assim?" || exit 0
+fi
+ARCH=$(gsd_arch) || { gsd_avisar "$T" "Arquitetura $(uname -m) não suportada."; exit 1; }
+export GNUPGHOME=/run/gsd/gnupg
+mkdir -p "$GNUPGHOME"; chmod 0700 "$GNUPGHOME"
+cp -a /linux-mod/lib/gnupg/. "$GNUPGHOME/" 2>/dev/null || true
+
+preparar() {
+	set -e
+	echo 2; echo "# Procurando o Gentoo mais recente..."
+	URL=$(gsd_url_stage3 "$ARCH") || { echo "ERRO: não achei o stage3 (sem internet?)" >&2; return 1; }
+	ARQ=$(basename "$URL")
+	TMP="$GENTOO/.baixando"; mkdir -p "$TMP"; cd "$TMP"
+	tam=$(wget -q --spider -S "$URL" 2>&1 | awk 'tolower($1)=="content-length:"{print $2}' | tail -1 | tr -d '\r')
+	livre=$(gsd_livre_bytes "$GENTOO")
+	if [ -n "$tam" ] && [ "$livre" -lt $(( tam * GSD_FATOR_ESPACO + GSD_MARGEM_MB * 1048576 )) ]; then
+		echo "SEM_ESPACO precisa de $(gsd_humano $(( tam * GSD_FATOR_ESPACO ))), tem $(gsd_humano "$livre")" >&2; return 3
+	fi
+	echo "# Baixando $ARQ ($(gsd_humano "${tam:-0}"))..."
+	wget -c -q --show-progress --progress=dot:mega "$URL" 2>&1 | while read -r l; do
+		p=$(grep -o '[0-9]*%' <<<"$l" | tail -1 | tr -d %)
+		[ -n "$p" ] && echo $(( 5 + p * 55 / 100 ))
+	done
+	wget -q -c "$URL.asc"
+	echo 61; echo "# Conferindo a assinatura do Gentoo..."
+	gpg --batch --list-keys releng@gentoo.org >/dev/null 2>&1 \
+		|| gpg --batch --auto-key-locate=clear,nodefault,wkd --locate-key releng@gentoo.org
+	gpg --batch --verify "$ARQ.asc" "$ARQ" || { echo "ERRO: assinatura inválida do stage3" >&2; return 1; }
+	echo 65; echo "# Extraindo o Gentoo em /GENTOO..."
+	tar xpf "$ARQ" --xattrs-include='*.*' --numeric-owner -C "$GENTOO"
+	cd /; rm -rf "$TMP"
+
+	echo 80; echo "# Configurando o Portage (binários oficiais)..."
+	cat >>"$GENTOO/etc/portage/make.conf" <<-FIM
+
+	# --- GSD (Gentoo sob demanda dentro do Linux mod) ---
+	MAKEOPTS="-j$(nproc)"
+	FEATURES="\${FEATURES} getbinpkg binpkg-request-signature"
+	ACCEPT_LICENSE="-* @FREE @BINARY-REDISTRIBUTABLE"
+	USE="networkmanager"
+	L10N="pt-BR"
+	FIM
+	mkdir -p "$GENTOO/etc/portage/binrepos.conf"
+	printf '[gentoobinhost]\npriority = 9999\nsync-uri = %s\n' "$(gsd_binhost "$ARCH")" >"$GENTOO/etc/portage/binrepos.conf/gentoobinhost.conf"
+	gsd_portage_base "$GENTOO" "$ARCH"
+	# os arquivos do GSD do Gentoo (comandos sob demanda, atalhos) vão junto
+	# shellcheck disable=SC2086
+	(cd /linux-mod/sistema-gentoo && tar -cf - $GSD_ARQUIVOS 2>/dev/null) | tar -C "$GENTOO" -xf - || true
+	mkdir -p "$GENTOO/linux-mod/dados" "$GENTOO/home"
+	touch "$GENTOO/.gsd-pronto"
+	/linux-mod/bin/gsd-sincronizar aplicar
+
+	echo 85; echo "# Baixando a lista de programas do Gentoo (emerge)..."
+	/linux-mod/bin/gsd-gentoo --root /bin/bash -lc 'emerge-webrsync -q && locale-gen -q' || echo "AVISO: emerge-webrsync falhou (dá para rodar depois no CMD)"
+	echo 95; echo "# Instalando o doas no Gentoo (para o usuário instalar programas)..."
+	/linux-mod/bin/gsd-gentoo --root /bin/bash -lc 'emerge --getbinpkg --quiet-build=y --ask=n app-admin/doas && printf "permit nopass gentoo\n" >/etc/doas.conf && chmod 0400 /etc/doas.conf' \
+		|| echo "AVISO: sem doas no Gentoo (o CMD entra como root)"
+	echo 100; echo "# Pronto! Abra o CMD: o terminal usa o Gentoo."
+}
+
+( preparar 2>>"$LOG" | tee -a "$LOG"; echo "${PIPESTATUS[0]}" >/run/gsd/sob-demanda.rc ) |
+	if gsd_tem_gui; then zenity --progress --width=560 --title="$T" --text="Preparando..." --percentage=0 --auto-close --no-cancel 2>/dev/null
+	else cat; fi
+rc=$(cat /run/gsd/sob-demanda.rc 2>/dev/null || echo 1)
+if [ "$rc" = 3 ] || grep -q 'SEM_ESPACO\|No space left' "$LOG" 2>/dev/null; then
+	gsd_sem_espaco "(em /GENTOO: $(grep -o 'precisa de.*' "$LOG" | tail -1))"; exit 1
+elif [ "$rc" != 0 ]; then
+	gsd_avisar "$T" "Não deu para baixar o Gentoo (código $rc). Veja $LOG."; exit 1
+fi
+gsd_avisar "$T" "O Gentoo sob demanda está pronto em /GENTOO. O computador continua ligando o Linux mod; abra o CMD para usar o Gentoo."

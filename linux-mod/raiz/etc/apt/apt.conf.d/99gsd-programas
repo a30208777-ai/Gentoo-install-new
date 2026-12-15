@@ -1,0 +1,2 @@
+// GSD: anota os programas instalados no Linux mod (ficam no disco de dados e voltam a cada boot)
+DPkg::Post-Invoke { "[ -x /linux-mod/bin/gsd-programas ] && /linux-mod/bin/gsd-programas salvar || true"; };

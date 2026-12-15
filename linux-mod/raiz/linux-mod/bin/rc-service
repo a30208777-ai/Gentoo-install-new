@@ -1,0 +1,9 @@
+#!/bin/sh
+# rc-service NOME AÇÃO — os comandos do Gentoo (OpenRC) que o APK manda pela serial,
+# traduzidos para o systemd do Linux mod.
+n=${1:?uso: rc-service NOME start|stop|restart|status}
+case "${2:-status}" in
+	start | stop | restart | status) exec systemctl "${2:-status}" "$n" ;;
+	zap) exec systemctl reset-failed "$n" ;;
+	*) echo "rc-service: ação desconhecida: $2" >&2; exit 2 ;;
+esac

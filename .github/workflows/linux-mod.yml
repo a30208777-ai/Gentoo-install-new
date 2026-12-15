@@ -1,0 +1,65 @@
+name: Gerar ISO do Linux mod
+
+# A ISO que o APK baixa: Debian mínimo ao vivo + área de trabalho leve. O Gentoo fica em /GENTOO
+# (sob demanda) ou é instalado pelo botão "Instalar o Gentoo". Os arquivos têm os mesmos nomes da
+# ISO antiga (gsd-<arch>.iso), então o "Publicar ISOs e APK" usa esta execução do mesmo jeito.
+on:
+  push:
+    branches: [main, "ccr-*"]
+    paths: ["linux-mod/**", "sistema/**", "start.py", ".github/workflows/linux-mod.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: linux-mod-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: |
+          sudo apt-get update && sudo apt-get install -y shellcheck
+          shellcheck -x -S warning linux-mod/construir-iso.sh linux-mod/raiz/linux-mod/bin/* linux-mod/raiz/linux-mod/gsd/gsd-placa
+      - name: Testes do start.py
+        run: sudo apt-get install -y xvfb libxtst6 && bash tests/testar.sh
+
+  iso:
+    needs: testes
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ferramentas
+        run: sudo apt-get update && sudo apt-get install -y debootstrap debian-archive-keyring
+      - name: Gerar a ISO
+        run: |
+          set -o pipefail
+          sudo ./linux-mod/construir-iso.sh /mnt/lm 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - name: Mostrar o erro
+        if: failure()
+        run: |
+          tail -n 60 "$RUNNER_TEMP/build.log" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g' | sed 's/^/::error title=Log ${{ matrix.arch }}::/'
+      - name: Checksum
+        run: |
+          cd /mnt/lm
+          sudo sha256sum gsd-${{ matrix.arch }}.iso | sudo tee gsd-${{ matrix.arch }}.iso.sha256
+          ls -lh gsd-${{ matrix.arch }}.iso
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gsd-${{ matrix.arch }}-iso
+          path: |
+            /mnt/lm/gsd-${{ matrix.arch }}.iso
+            /mnt/lm/gsd-${{ matrix.arch }}.iso.sha256
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error

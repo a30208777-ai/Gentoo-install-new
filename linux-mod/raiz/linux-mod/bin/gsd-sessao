@@ -1,0 +1,5 @@
+#!/bin/sh
+# gsd-sessao — a sessão gráfica do Linux mod (o lightdm entra nela sozinho, como "gentoo").
+export XDG_CURRENT_DESKTOP=LXDE DESKTOP_SESSION=LXDE
+/linux-mod/bin/gsd-area-de-trabalho "$HOME" 2>/dev/null
+exec lxsession -s LXDE -e LXDE

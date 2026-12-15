@@ -1,0 +1,13 @@
+[Unit]
+Description=GSD: reinstala os programas que a pessoa instalou (lista guardada no disco de dados)
+After=network-online.target gsd-dados.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/linux-mod/bin/gsd-programas restaurar
+
+[Install]
+WantedBy=multi-user.target

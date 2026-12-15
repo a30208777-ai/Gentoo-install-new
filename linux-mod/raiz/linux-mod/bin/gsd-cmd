@@ -1,0 +1,17 @@
+#!/bin/bash
+# gsd-cmd — botão "CMD": terminal. Se o Gentoo sob demanda estiver pronto, o terminal USA O GENTOO
+# (os arquivos continuam guardados em /GENTOO e o boot continua no Linux mod).
+. /linux-mod/lib/mod.sh
+if [ "${1:-}" != --dentro ]; then
+	exec lxterminal --title="CMD" --geometry=100x30 -e "$0" --dentro
+fi
+if gentoo_pronto; then
+	printf '\e[1;35mCMD do GSD — você está no GENTOO (/GENTOO).\e[0m  Para voltar ao Linux mod: exit\n\n'
+	/linux-mod/bin/gsd-gentoo
+	printf '\nSaiu do Gentoo. Este terminal agora é o Linux mod (Debian).\n'
+else
+	printf '\e[1;33mO Gentoo sob demanda ainda não foi instalado.\e[0m\n'
+	printf 'Este CMD está no Linux mod (Debian). Aperte o botão "Gentoo sob demanda" na área de trabalho\n'
+	printf 'para o terminal passar a usar o Gentoo.\n\n'
+fi
+exec bash -l

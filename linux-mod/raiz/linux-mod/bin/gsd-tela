@@ -1,0 +1,7 @@
+#!/bin/sh
+# /opt/gsd em modo convidado: tira print da área de trabalho e manda para o site/TV/APK.
+# 0.0.0.0 só dentro do QEMU (lá só a própria máquina chega na porta 8090).
+. /linux-mod/lib/mod.sh 2>/dev/null
+host=127.0.0.1
+na_maquina_virtual && host=0.0.0.0
+exec /usr/bin/python3 /linux-mod/gsd/start.py --convidado --display :0 --porta 8090 --host "$host"

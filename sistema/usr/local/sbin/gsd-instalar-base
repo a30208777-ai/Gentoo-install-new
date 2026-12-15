@@ -20,11 +20,17 @@ perguntar() { # tipo args... (usa zenity se houver interface gráfica; senão, t
 }
 
 # ---------- 1. Escolha do disco ----------
-live_dev=$(findmnt -no SOURCE /run/initramfs/live 2>/dev/null | sed 's/[0-9]*$//;s/p$//' || true)
-mapfile -t discos < <(lsblk -dpnbo NAME,SIZE,TYPE,MODEL | awk -v l="$live_dev" '$3 == "disk" && $1 != l')
-[ ${#discos[@]} -gt 0 ] || { gsd_sem_espaco "(nenhum disco encontrado)"; exit 1; }
+# a mídia do live: dracut (ISO do Gentoo) ou live-boot (Linux mod)
+live_dev=$(findmnt -no SOURCE /run/initramfs/live 2>/dev/null || findmnt -no SOURCE /run/live/medium 2>/dev/null || true)
+live_dev=$(printf '%s' "$live_dev" | sed 's/[0-9]*$//;s/p$//')
+# GSD_EXCLUIR: discos que não aparecem na lista (ex.: o disco de dados do Linux mod, em uso)
+mapfile -t discos < <(lsblk -dpnbo NAME,SIZE,TYPE,MODEL | awk -v l="$live_dev" -v x=" ${GSD_EXCLUIR:-} " \
+	'$3 == "disk" && $1 != l && index(x, " " $1 " ") == 0')
+[ -n "${GSD_DISCO:-}" ] || [ ${#discos[@]} -gt 0 ] || { gsd_sem_espaco "(nenhum disco encontrado)"; exit 1; }
 
-if gsd_tem_gui; then
+if [ -n "${GSD_DISCO:-}" ]; then
+	DISCO=$GSD_DISCO # já escolhido (o Linux mod liberou o disco de dados no boot)
+elif gsd_tem_gui; then
 	lista=()
 	for d in "${discos[@]}"; do
 		read -r nome tam _ modelo <<<"$d"
@@ -117,7 +123,7 @@ instalar() {
 
 	# Arquivos do GSD vão junto para o sistema instalado
 	# shellcheck disable=SC2086 # lista separada por espaços de propósito
-	(cd / && tar -cf - $GSD_ARQUIVOS) | tar -C "$ALVO" -xf -
+	(cd "${GSD_ORIGEM:-/}" && tar -cf - $GSD_ARQUIVOS) | tar -C "$ALVO" -xf -
 	UUID_RAIZ=$(blkid -s UUID -o value "$P_RAIZ")
 	{
 		echo "UUID=$UUID_RAIZ / ext4 defaults,noatime 0 1"

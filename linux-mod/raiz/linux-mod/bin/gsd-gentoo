@@ -1,0 +1,41 @@
+#!/bin/bash
+# gsd-gentoo — entra no Gentoo sob demanda (/GENTOO) sem reiniciar: o mesmo /home, a mesma
+# internet e a mesma tela (dá para abrir programa gráfico do Gentoo na área de trabalho).
+#   gsd-gentoo                 terminal do Gentoo como o usuário gentoo
+#   gsd-gentoo --root CMD...   roda um comando como root dentro do Gentoo
+set -u
+. /linux-mod/lib/mod.sh
+[ "$(id -u)" = 0 ] || exec doas -n env DISPLAY="${DISPLAY:-}" TERM="${TERM:-xterm}" "$0" "$@"
+[ -e "$GENTOO/etc/gentoo-release" ] || { echo "O Gentoo sob demanda ainda não foi instalado (botão \"Gentoo sob demanda\")." >&2; exit 3; }
+
+ligar() { # origem destino [opções do mount]
+	mkdir -p "$2"
+	mountpoint -q "$2" || mount "${@:3}" "$1" "$2"
+}
+ligar proc "$GENTOO/proc" -t proc
+ligar /sys "$GENTOO/sys" --rbind && mount --make-rslave "$GENTOO/sys" 2>/dev/null
+ligar /dev "$GENTOO/dev" --rbind && mount --make-rslave "$GENTOO/dev" 2>/dev/null
+ligar /run "$GENTOO/run" --bind
+ligar /home "$GENTOO/home" --bind
+ligar /tmp/.X11-unix "$GENTOO/tmp/.X11-unix" --bind
+ligar "$DADOS" "$GENTOO/linux-mod/dados" --bind
+cp -L /etc/resolv.conf "$GENTOO/etc/resolv.conf" 2>/dev/null || true
+chmod 1777 "$GENTOO/tmp"
+
+if [ "${1:-}" = --root ]; then
+	shift
+	# o proxy da internet (se tiver) vai junto: o emerge precisa baixar
+	exec chroot "$GENTOO" /usr/bin/env -i HOME=/root TERM="${TERM:-xterm}" DISPLAY="${DISPLAY:-}" \
+		${http_proxy:+http_proxy=$http_proxy} ${https_proxy:+https_proxy=$https_proxy} \
+		PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@"
+fi
+/linux-mod/bin/gsd-sincronizar aplicar >/dev/null 2>&1 || true
+# o cookie da tela vai junto, para os programas gráficos do Gentoo abrirem
+[ -r /home/gentoo/.Xauthority ] || cp "${XAUTHORITY:-/dev/null}" /home/gentoo/.Xauthority 2>/dev/null || true
+if chroot "$GENTOO" id gentoo >/dev/null 2>&1; then
+	exec chroot "$GENTOO" /usr/bin/env -i HOME=/home/gentoo USER=gentoo LOGNAME=gentoo TERM="${TERM:-xterm}" PATH=/usr/local/bin:/usr/bin:/bin \
+		DISPLAY="${DISPLAY:-}" LANG="$(sed -n 's/^LANG="\{0,1\}\([^"]*\)"\{0,1\}/\1/p' "$GENTOO/etc/env.d/02locale" 2>/dev/null)" \
+		PS1='\[\e[1;35m\][GENTOO]\[\e[0m\] \u@\h \w \$ ' \
+		/bin/su gentoo -s /bin/bash -c 'cd ~ 2>/dev/null; exec bash --norc -i' 
+fi
+exec chroot "$GENTOO" /bin/bash -l

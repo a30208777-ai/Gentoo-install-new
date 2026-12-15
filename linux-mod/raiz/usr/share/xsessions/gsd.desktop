@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=GSD (Linux mod)
+Comment=Área de trabalho leve do Linux mod: LXDE (openbox + lxpanel + pcmanfm)
+Exec=/linux-mod/bin/gsd-sessao
+Type=Application
+DesktopNames=LXDE

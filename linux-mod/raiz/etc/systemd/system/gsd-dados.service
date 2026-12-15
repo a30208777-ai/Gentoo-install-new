@@ -1,0 +1,14 @@
+[Unit]
+Description=GSD: disco de dados (/home e /GENTOO guardados no disco virtual)
+DefaultDependencies=no
+After=local-fs.target systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+Before=display-manager.service lightdm.service gsd-placa.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/linux-mod/bin/gsd-dados ligar
+
+[Install]
+WantedBy=multi-user.target

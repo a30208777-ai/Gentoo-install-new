@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Navegador (Firefox)
+Comment=Navegar na internet
+Exec=firefox-esr %u
+Icon=firefox-esr
+Terminal=false
+Categories=GSD;System;

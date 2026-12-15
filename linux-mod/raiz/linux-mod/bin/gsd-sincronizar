@@ -1,0 +1,44 @@
+#!/bin/bash
+# gsd-sincronizar aplicar — as configurações compartilhadas valem nos 2 sistemas
+# (Linux mod e Gentoo sob demanda): idioma, fuso, teclado, internet (DNS) e o usuário.
+# Ficam em /linux-mod/dados/config/sistema.conf (no disco de dados).
+set -u
+. /linux-mod/lib/mod.sh
+mkdir -p "$(dirname "$SISTEMA_CONF")"
+[ -s "$SISTEMA_CONF" ] || printf 'IDIOMA=pt_BR.UTF-8\nFUSO=America/Sao_Paulo\nTECLADO=br\nTECLADO_MODELO=abnt2\n' >"$SISTEMA_CONF"
+# shellcheck source=/dev/null
+. "$SISTEMA_CONF"
+: "${IDIOMA:=pt_BR.UTF-8}" "${FUSO:=America/Sao_Paulo}" "${TECLADO:=br}" "${TECLADO_MODELO:=pc105}"
+
+aplicar_em() { # raiz
+	local r=$1
+	[ -e "$r/usr/share/zoneinfo/$FUSO" ] && ln -sf "/usr/share/zoneinfo/$FUSO" "$r/etc/localtime"
+	echo "$FUSO" >"$r/etc/timezone" 2>/dev/null || true
+	mkdir -p "$r/etc/X11/xorg.conf.d"
+	printf 'Section "InputClass"\n Identifier "teclado"\n MatchIsKeyboard "on"\n Option "XkbLayout" "%s"\n Option "XkbModel" "%s"\nEndSection\n' \
+		"$TECLADO" "$TECLADO_MODELO" >"$r/etc/X11/xorg.conf.d/00-teclado.conf"
+}
+
+case "${1:-aplicar}" in
+aplicar)
+	aplicar_em /
+	printf 'LANG=%s\n' "$IDIOMA" >/etc/default/locale
+	sed -i "s/^XKBLAYOUT=.*/XKBLAYOUT=\"$TECLADO\"/; s/^XKBMODEL=.*/XKBMODEL=\"$TECLADO_MODELO\"/" /etc/default/keyboard
+	grep -q "^${IDIOMA//./\\.} " /etc/locale.gen 2>/dev/null || { echo "$IDIOMA UTF-8" >>/etc/locale.gen; locale-gen >/dev/null 2>&1 || true; }
+	if gentoo_pronto; then
+		aplicar_em "$GENTOO"
+		printf 'LANG="%s"\n' "$IDIOMA" >"$GENTOO/etc/env.d/02locale"
+		grep -q "^$IDIOMA" "$GENTOO/etc/locale.gen" 2>/dev/null || echo "$IDIOMA UTF-8" >>"$GENTOO/etc/locale.gen"
+		cp -L /etc/resolv.conf "$GENTOO/etc/resolv.conf" 2>/dev/null || true
+		cp /etc/hosts "$GENTOO/etc/hosts" 2>/dev/null || true
+		# o mesmo usuário (mesmo número) nos 2 sistemas: a pasta /home é a mesma
+		if ! chroot "$GENTOO" id gentoo >/dev/null 2>&1; then
+			chroot "$GENTOO" useradd -M -u 1000 -G wheel,audio,video,portage -s /bin/bash gentoo 2>/dev/null \
+				|| chroot "$GENTOO" useradd -M -u 1000 -G wheel,audio,video -s /bin/bash gentoo || true
+			chroot "$GENTOO" passwd -d gentoo >/dev/null 2>&1 || true
+		fi
+	fi
+	;;
+mostrar) cat "$SISTEMA_CONF" ;;
+*) echo "uso: gsd-sincronizar aplicar|mostrar" >&2; exit 2 ;;
+esac

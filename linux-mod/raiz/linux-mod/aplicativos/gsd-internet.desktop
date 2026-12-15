@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Internet
+Comment=Ver a conexão e configurar Wi-Fi, cabo e VPN
+Exec=gsd-internet
+Icon=/linux-mod/icones/gsd-internet.svg
+Terminal=false
+Categories=GSD;System;

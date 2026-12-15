@@ -1,0 +1,60 @@
+#!/bin/bash
+# gsd-configuracoes — botão "Configurações" do Linux mod. Idioma, fuso e teclado valem nos 2
+# sistemas (Linux mod e Gentoo sob demanda).
+. /linux-mod/lib/mod.sh
+T="Configurações"
+salvar() { # CHAVE valor
+	doas -n sh -c "mkdir -p '$(dirname "$SISTEMA_CONF")'; touch '$SISTEMA_CONF'; sed -i '/^$1=/d' '$SISTEMA_CONF'; echo '$1=$2' >>'$SISTEMA_CONF'; /linux-mod/bin/gsd-sincronizar aplicar"
+}
+while :; do
+	op=$(zenity --list --width=520 --height=470 --title="$T" --text="O que você quer configurar?" \
+		--column=Opção --column=Descrição --hide-header \
+		teclado "Teclado (vale no Linux mod e no Gentoo)" \
+		idioma "Idioma (vale no Linux mod e no Gentoo)" \
+		fuso "Fuso horário (vale no Linux mod e no Gentoo)" \
+		internet "Internet: Wi-Fi, cabo, VPN" \
+		tela "Tela: resolução" \
+		aparencia "Aparência: tema, ícones, fonte" \
+		placa "Placa de vídeo (driver do GSD)" \
+		programas "Programas instalados (nos 2 sistemas)" \
+		disco "Disco de dados e Gentoo sob demanda" 2>/dev/null) || exit 0
+	case "$op" in
+	teclado)
+		v=$(zenity --list --title="$T" --text="Teclado:" --column=Layout --column=Nome \
+			br "Português (Brasil, ABNT2)" us "Inglês (EUA)" pt "Português (Portugal)" es "Espanhol" 2>/dev/null) || continue
+		salvar TECLADO "$v"; [ "$v" = br ] && salvar TECLADO_MODELO abnt2 || salvar TECLADO_MODELO pc105
+		setxkbmap "$v" 2>/dev/null ;;
+	idioma)
+		v=$(zenity --list --title="$T" --text="Idioma:" --column=Código --column=Nome \
+			pt_BR.UTF-8 "Português (Brasil)" en_US.UTF-8 "English (US)" es_ES.UTF-8 "Español" pt_PT.UTF-8 "Português (Portugal)" 2>/dev/null) || continue
+		salvar IDIOMA "$v"; gsd_avisar "$T" "Idioma salvo. Vale nos programas abertos depois de sair e entrar de novo." ;;
+	fuso)
+		v=$(zenity --list --title="$T" --height=420 --text="Fuso horário:" --column=Fuso \
+			America/Sao_Paulo America/Manaus America/Belem America/Fortaleza America/Recife America/Cuiaba \
+			America/Porto_Velho America/Rio_Branco America/Noronha Europe/Lisbon UTC 2>/dev/null) || continue
+		salvar FUSO "$v" ;;
+	internet) /linux-mod/bin/gsd-internet ;;
+	tela) lxrandr ;;
+	aparencia) lxappearance ;;
+	placa)
+		atual=$(cat /run/gsd/driver 2>/dev/null || echo "?")
+		v=$(zenity --list --width=520 --title="$T" --text="Placa de vídeo agora: $atual\n(muda e reinicia a área de trabalho)" \
+			--column=Placa --column=Descrição real "Placa de verdade (virtio-gpu no APK)" fb "Só framebuffer" \
+			falsa "Placa falsa (a imagem vai só pelo /opt: site/TV/APK)" 2>/dev/null) || continue
+		zenity --question --title="$T" --text="A área de trabalho vai reiniciar (programas abertos fecham). Continuar?" 2>/dev/null || continue
+		doas -n sh -c "/linux-mod/gsd/gsd-placa $v && systemctl restart display-manager" ;;
+	programas)
+		/linux-mod/bin/gsd-programas listar | zenity --text-info --width=560 --height=460 --title="Programas instalados" \
+			--ok-label="Instalar um programa" --cancel-label="Fechar" 2>/dev/null || continue
+		p=$(zenity --entry --title="Instalar no Linux mod" --text="Nome do pacote do Debian (ex.: gimp, vlc):" 2>/dev/null) || continue
+		[[ "$p" =~ ^[a-z0-9][a-z0-9+.-]*$ ]] || { gsd_avisar "$T" "Nome inválido."; continue; }
+		lxterminal --title="Instalando $p" -e bash -c "/linux-mod/bin/gsd-programas instalar '$p'; echo; read -rp 'Enter para fechar'" ;;
+	disco)
+		if gentoo_pronto; then g="pronto em /GENTOO ($(du -sh "$GENTOO" 2>/dev/null | cut -f1))"; else g="ainda não instalado"; fi
+		gsd_avisar "$T" "Disco de dados: $(/linux-mod/bin/gsd-dados estado)
+Livre: $(df -h /linux-mod/dados | awk 'NR==2{print $4}')
+Gentoo sob demanda: $g
+
+Ficam nos 2 sistemas: sua pasta (/home), as configurações e a lista de programas." ;;
+	esac
+done

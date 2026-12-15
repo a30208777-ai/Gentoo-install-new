@@ -1,0 +1,9 @@
+#!/bin/bash
+# gsd-internet — botão "Internet": mostra a conexão e abre as redes (Wi-Fi, cabo, VPN).
+. /linux-mod/lib/mod.sh
+estado=$(nmcli -t -f NAME,TYPE,DEVICE connection show --active 2>/dev/null | sed 's/:/ — /g')
+ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $2": "$4}')
+if getent hosts debian.org >/dev/null 2>&1; then net="Internet: funcionando ✔"; else net="Internet: SEM conexão ✘"; fi
+zenity --question --width=460 --title="Internet" --ok-label="Configurar redes" --cancel-label="Fechar" \
+	--text="$net\n\nConexões ativas:\n${estado:-(nenhuma)}\n\nEndereços:\n${ip:-(nenhum)}" 2>/dev/null \
+	&& exec nm-connection-editor

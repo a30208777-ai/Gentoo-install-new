@@ -1,0 +1,12 @@
+[Unit]
+Description=GSD: placa de vídeo (de verdade, framebuffer ou falsa)
+After=systemd-udev-settle.service systemd-modules-load.service gsd-dados.service
+Before=display-manager.service lightdm.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/linux-mod/gsd/gsd-placa decidir
+
+[Install]
+WantedBy=multi-user.target

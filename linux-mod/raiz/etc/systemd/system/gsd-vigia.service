@@ -1,0 +1,11 @@
+[Unit]
+Description=GSD: vigia da tela (placa falsa e pausa dos apps pesados)
+After=gsd-placa.service gsd-tela.service display-manager.service
+
+[Service]
+ExecStart=/linux-mod/gsd/gsd-vigia
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target
