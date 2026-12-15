@@ -32,11 +32,24 @@ preparar() {
 		echo "SEM_ESPACO precisa de $(gsd_humano $(( tam * GSD_FATOR_ESPACO ))), tem $(gsd_humano "$livre")" >&2; return 3
 	fi
 	echo "# Baixando $ARQ ($(gsd_humano "${tam:-0}"))..."
-	wget -c -q --show-progress --progress=dot:mega "$URL" 2>&1 | while read -r l; do
-		p=$(grep -o '[0-9]*%' <<<"$l" | tail -1 | tr -d %)
-		[ -n "$p" ] && echo $(( 5 + p * 55 / 100 ))
+	# a internet do celular cai: continua de onde parou (-c) e tenta de novo
+	for tentativa in 1 2 3 4 5 6; do
+		# -o /dev/stderr: sem isso, em segundo plano o wget escreve num "wget-log" e a barra não anda
+		set +e
+		wget -c --tries=10 --retry-connrefused --waitretry=5 --read-timeout=60 --progress=dot:mega \
+			-o /dev/stderr "$URL" 2>&1 |
+			while read -r l; do
+				p=$(grep -o '[0-9]*%' <<<"$l" | tail -1 | tr -d %)
+				if [ -n "$p" ]; then echo $(( 5 + p * 55 / 100 )); else echo "$l" >&2; fi
+			done
+		rc=${PIPESTATUS[0]}
+		set -e
+		[ "$rc" = 0 ] && break
+		echo "# A internet caiu: tentando de novo ($tentativa)..."
+		[ "$tentativa" = 6 ] && { echo "ERRO: não consegui baixar $ARQ" >&2; return 1; }
+		sleep 5
 	done
-	wget -q -c "$URL.asc"
+	wget -q -c --tries=10 -o /dev/null "$URL.asc"
 	echo 61; echo "# Conferindo a assinatura do Gentoo..."
 	gpg --batch --list-keys releng@gentoo.org >/dev/null 2>&1 \
 		|| gpg --batch --auto-key-locate=clear,nodefault,wkd --locate-key releng@gentoo.org
@@ -54,6 +67,7 @@ preparar() {
 	ACCEPT_LICENSE="-* @FREE @BINARY-REDISTRIBUTABLE"
 	USE="networkmanager"
 	L10N="pt-BR"
+	GENTOO_MIRRORS="https://distfiles.gentoo.org"
 	FIM
 	mkdir -p "$GENTOO/etc/portage/binrepos.conf"
 	printf '[gentoobinhost]\npriority = 9999\nsync-uri = %s\n' "$(gsd_binhost "$ARCH")" >"$GENTOO/etc/portage/binrepos.conf/gentoobinhost.conf"
@@ -66,7 +80,7 @@ preparar() {
 	/linux-mod/bin/gsd-sincronizar aplicar
 
 	echo 85; echo "# Baixando a lista de programas do Gentoo (emerge)..."
-	/linux-mod/bin/gsd-gentoo --root /bin/bash -lc 'emerge-webrsync -q && locale-gen -q' || echo "AVISO: emerge-webrsync falhou (dá para rodar depois no CMD)"
+	/linux-mod/bin/gsd-gentoo --root /bin/bash -lc 'locale-gen -q; env-update; emerge-webrsync -q' || echo "AVISO: emerge-webrsync falhou (dá para rodar depois no CMD)"
 	echo 95; echo "# Instalando o doas no Gentoo (para o usuário instalar programas)..."
 	/linux-mod/bin/gsd-gentoo --root /bin/bash -lc 'emerge --getbinpkg --quiet-build=y --ask=n app-admin/doas && printf "permit nopass gentoo\n" >/etc/doas.conf && chmod 0400 /etc/doas.conf' \
 		|| echo "AVISO: sem doas no Gentoo (o CMD entra como root)"

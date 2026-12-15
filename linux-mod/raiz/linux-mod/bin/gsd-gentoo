@@ -32,10 +32,20 @@ fi
 /linux-mod/bin/gsd-sincronizar aplicar >/dev/null 2>&1 || true
 # o cookie da tela vai junto, para os programas gráficos do Gentoo abrirem
 [ -r /home/gentoo/.Xauthority ] || cp "${XAUTHORITY:-/dev/null}" /home/gentoo/.Xauthority 2>/dev/null || true
-if chroot "$GENTOO" id gentoo >/dev/null 2>&1; then
-	exec chroot "$GENTOO" /usr/bin/env -i HOME=/home/gentoo USER=gentoo LOGNAME=gentoo TERM="${TERM:-xterm}" PATH=/usr/local/bin:/usr/bin:/bin \
+if grupos=$(chroot "$GENTOO" id -G gentoo 2>/dev/null); then
+	# o terminal do Gentoo: /etc/profile do Gentoo + aviso no prompt. Sem "su" (ele tira o terminal
+	# do processo e o bash fica sem controle de tarefas): o chroot já troca de usuário.
+	cat >"$GENTOO/etc/gsd-cmd.bashrc" <<-'FIM'
+	# CMD do GSD (gerado pelo gsd-gentoo)
+	[ -r /etc/profile ] && . /etc/profile
+	[ -r ~/.bashrc ] && . ~/.bashrc
+	PS1='\[\e[1;35m\][GENTOO]\[\e[0m\] \u@\h \w \$ '
+	cd ~ 2>/dev/null
+	FIM
+	exec chroot --userspec=1000:1000 --groups="$(tr ' ' ',' <<<"$grupos")" "$GENTOO" \
+		/usr/bin/env -i HOME=/home/gentoo USER=gentoo LOGNAME=gentoo SHELL=/bin/bash TERM="${TERM:-xterm}" \
 		DISPLAY="${DISPLAY:-}" LANG="$(sed -n 's/^LANG="\{0,1\}\([^"]*\)"\{0,1\}/\1/p' "$GENTOO/etc/env.d/02locale" 2>/dev/null)" \
-		PS1='\[\e[1;35m\][GENTOO]\[\e[0m\] \u@\h \w \$ ' \
-		/bin/su gentoo -s /bin/bash -c 'cd ~ 2>/dev/null; exec bash --norc -i' 
+		${http_proxy:+http_proxy=$http_proxy} ${https_proxy:+https_proxy=$https_proxy} \
+		/bin/bash --rcfile /etc/gsd-cmd.bashrc -i
 fi
 exec chroot "$GENTOO" /bin/bash -l

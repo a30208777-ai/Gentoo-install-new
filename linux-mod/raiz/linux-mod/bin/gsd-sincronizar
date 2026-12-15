@@ -28,7 +28,11 @@ aplicar)
 	if gentoo_pronto; then
 		aplicar_em "$GENTOO"
 		printf 'LANG="%s"\n' "$IDIOMA" >"$GENTOO/etc/env.d/02locale"
-		grep -q "^$IDIOMA" "$GENTOO/etc/locale.gen" 2>/dev/null || echo "$IDIOMA UTF-8" >>"$GENTOO/etc/locale.gen"
+		if ! grep -q "^$IDIOMA" "$GENTOO/etc/locale.gen" 2>/dev/null; then
+			echo "$IDIOMA UTF-8" >>"$GENTOO/etc/locale.gen"
+			chroot "$GENTOO" locale-gen -q >/dev/null 2>&1 || true
+		fi
+		chroot "$GENTOO" env-update >/dev/null 2>&1 || true
 		cp -L /etc/resolv.conf "$GENTOO/etc/resolv.conf" 2>/dev/null || true
 		cp /etc/hosts "$GENTOO/etc/hosts" 2>/dev/null || true
 		# o mesmo usuário (mesmo número) nos 2 sistemas: a pasta /home é a mesma
