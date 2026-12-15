@@ -68,8 +68,7 @@ ligar() {
 case "${1:-ligar}" in
 ligar)
 	ligar
-	# ícones e painel do GSD sempre na versão desta ISO; o resto do usuário fica como está
-	/linux-mod/bin/gsd-area-de-trabalho /home/gentoo
+	# (os ícones e o painel do GSD são postos pela própria sessão, no gsd-sessao)
 	/linux-mod/bin/gsd-sincronizar aplicar || true
 	;;
 estado) cat /run/gsd/dados 2>/dev/null || echo desconhecido ;;
