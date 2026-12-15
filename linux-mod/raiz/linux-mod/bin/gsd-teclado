@@ -1,0 +1,4 @@
+#!/bin/sh
+# gsd-teclado — põe o teclado escolhido nas Configurações (padrão: ABNT2) na sessão gráfica.
+. /linux-mod/dados/config/sistema.conf 2>/dev/null
+exec setxkbmap -model "${TECLADO_MODELO:-abnt2}" "${TECLADO:-br}"

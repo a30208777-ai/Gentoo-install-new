@@ -110,6 +110,10 @@ for b in /linux-mod/bin/gsd-*; do ln -sf "\$b" /usr/local/bin/; done
 apt-mark showmanual | sort >/linux-mod/lib/programas-base.lista
 systemctl enable NetworkManager lightdm gsd-dados gsd-placa gsd-tela gsd-vigia gsd-programas
 systemctl set-default graphical.target
+# boot mais rápido: no live o /usr nunca muda, então não refaz o cache das bibliotecas
+# nem o catálogo do journal a cada boot (já ficam prontos aqui)
+ldconfig; journalctl --update-catalog || true
+systemctl mask ldconfig.service systemd-journal-catalog-update.service systemd-update-done.service
 # a serial do QEMU (onde o APK digita) entra sozinha no prompt de login
 systemctl enable serial-getty@ttyAMA0.service serial-getty@ttyS0.service 2>/dev/null || true
 apt-get clean; rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /tmp/* /var/tmp/*

@@ -50,7 +50,7 @@ FIM
 cat >"$H/.config/lxsession/LXDE/desktop.conf" <<'FIM'
 [Session]
 window_manager=openbox
-polkit/command=lxpolkit
+polkit/command=
 clipboard/command=lxclipboard
 xsettings_manager/command=build-in
 
@@ -66,10 +66,15 @@ cat >"$H/.config/lxsession/LXDE/autostart" <<'FIM'
 @lxpanel --profile LXDE
 @pcmanfm --desktop --profile LXDE
 @nm-applet
-@xset s off -dpms
-@sh -c '. /linux-mod/dados/config/sistema.conf 2>/dev/null; setxkbmap "${TECLADO:-br}"'
-@sh -c '[ -s /run/gsd/instalar ] && exec /linux-mod/bin/gsd-instalar-gentoo'
+xset s off -dpms
+/linux-mod/bin/gsd-teclado
+/linux-mod/bin/gsd-instalar-auto
 FIM
+# o que a sessão não precisa (liga mais rápido): agente do polkit (o doas já libera) e o bloqueio de tela
+mkdir -p "$H/.config/autostart"
+for a in lxpolkit light-locker; do
+	printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\n' "$a" >"$H/.config/autostart/$a.desktop"
+done
 cat >"$H/.config/lxpanel/LXDE/panels/panel" <<'FIM'
 Global {
   edge=bottom

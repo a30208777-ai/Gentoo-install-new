@@ -1,0 +1,4 @@
+#!/bin/sh
+# gsd-instalar-auto — se o boot pediu para instalar o Gentoo (/run/gsd/instalar), abre o instalador.
+[ -s /run/gsd/instalar ] || exit 0
+exec /linux-mod/bin/gsd-instalar-gentoo

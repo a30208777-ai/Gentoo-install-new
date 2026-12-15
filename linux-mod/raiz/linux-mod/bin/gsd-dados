@@ -21,6 +21,11 @@ vazio() { # disco sem partição, sem sistema de arquivos e com o começo todo z
 
 ligar() {
 	local dev live d
+	# sem esperar o udev inteiro (o boot fica mais rápido): só até o disco virtual aparecer
+	for _ in $(seq 40); do
+		lsblk -dno TYPE,RO 2>/dev/null | grep -q '^disk *0$' && break
+		sleep 0.25
+	done
 	dev=$(blkid -L "$ROTULO" 2>/dev/null || true)
 	if [ -z "$dev" ] && na_maquina_virtual; then
 		live=$(midia_live)
