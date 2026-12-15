@@ -1214,16 +1214,16 @@ let cargaFim=false, errosVistos=0, loginEm=0, cargaPct=3, etapaTxt='', etapaDesd
 const ESC=/\x1b\[[0-9;?=]*[A-Za-z]|\x1b[%()][@-~A-Za-z0-9]|\x1b./g;
 const ERRO=/\[ !! \]|\bERROR\b|Kernel panic|\bOops\b|\bfailed\b|\bFAILED\b|\bfalhou\b/;
 // avisos que aparecem em todo boot e não são problema (disco ainda vazio, firmware x86 na ISO, login)
-const IGNORAR=/BdsDxe: failed to load|can't be loaded on AARCH64|Image at [0-9A-Fa-f]+ start failed|Call to flock failed/;
+const IGNORAR=/^\S+@\S+:.*[$#] |^\[GENTOO\]|BdsDxe: failed to load|can't be loaded on AARCH64|Image at [0-9A-Fa-f]+ start failed|Call to flock failed/;
 function lerBoot(log){
   const linhas=log.replace(ESC,'').split(/\r?\n|\r/).map(l=>l.replace(/\s+$/,'')).filter(l=>l.trim());
-  let pct=3, txt='Ligando o firmware…', passos=0, ultimo='', erros=[];
+  let pct=3, txt='Ligando o firmware…', passos=0, ultimo='', erros=[], systemd=false;
   for(const l of linhas){
     const t=l.trim();
     if(/BdsDxe: (loading|starting)/.test(t)){pct=Math.max(pct,10);txt='Carregando o GRUB e o Linux…';}
     else if(/OpenRC .* is starting up/.test(t)){pct=Math.max(pct,30);txt='Iniciando o Gentoo…';}
     else if(/^\* .*\.\.\.$/.test(t)&&!/WARNING/.test(t)){passos++;ultimo=t.replace(/^\* /,'').replace(/\s*\.\.\.$/,'');txt=ultimo+'…';}
-    else if(/Welcome to .*(Debian|Linux)|systemd\[1\]: .*(Debian|running in system mode)/.test(t)){pct=Math.max(pct,30);txt='Iniciando o Linux mod…';}
+    else if(/Welcome to .*(Debian|Linux)|systemd\[1\]: .*(Debian|running in system mode)/.test(t)){pct=Math.max(pct,30);txt='Iniciando o Linux mod…';systemd=true;}
     else if(/^\[\s*OK\s*\] (Started|Finished|Reached target|Mounted) /.test(t)){ // systemd (Linux mod)
       passos++;ultimo=t.replace(/^\[\s*OK\s*\] (Started|Finished|Reached target|Mounted) /,'').replace(/\.$/,'');txt=ultimo+'…';}
     else if(/login:/.test(t)){pct=Math.max(pct,92);txt='Abrindo a área de trabalho…';}
@@ -1237,9 +1237,11 @@ function lerBoot(log){
       erros.push(ultimo&&!/^\* |^\[FAILED\]/.test(t)?ultimo+(resto?' — '+resto:''):resto);
     }
   }
-  let esperado=20; try{esperado=+localStorage.getItem('gsd_passos')||20;}catch(e){}
+  // quantas etapas o boot tem (aprende no 1º boot): o systemd do Linux mod mostra ~70, o OpenRC ~20
+  const chave=systemd?'gsd_passos_sd':'gsd_passos', padrao=systemd?70:20;
+  let esperado=padrao; try{esperado=+localStorage.getItem(chave)||padrao;}catch(e){}
   if(pct>=30&&pct<92) pct=Math.max(pct,30+Math.round(60*Math.min(1,passos/esperado)));
-  return {pct,txt,passos,erros,cauda:linhas.slice(-9).join('\n'),login:linhas.some(l=>/login:/.test(l))};
+  return {pct,txt,passos,erros,chave,cauda:linhas.slice(-9).join('\n'),login:linhas.some(l=>/login:/.test(l))};
 }
 function fecharCarga(){cargaFim=true;carga.classList.remove('ativo');}
 document.getElementById('verTela').onclick=fecharCarga;
@@ -1269,7 +1271,7 @@ async function vigiarBoot(){
   if(b.aviso&&/Escolhendo o usuário/.test(b.aviso)&&r.login)txt=b.aviso;
   if(b.pronto||(loginEm&&Date.now()-loginEm>300000)){
     pct=100;txt='Pronto!';
-    try{if(r.passos>5)localStorage.setItem('gsd_passos',r.passos);}catch(e){}
+    try{if(r.passos>5)localStorage.setItem(r.chave,r.passos);}catch(e){}
     progresso.style.width='100%';etapa.textContent=txt;setTimeout(fecharCarga,900);cargaFim=true;return;
   }
   if(txt!==etapaTxt){etapaTxt=txt;etapaDesde=Date.now();}
