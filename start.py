@@ -927,7 +927,7 @@ PAGINA = r"""<!doctype html>
  #tela{position:absolute;left:0;top:0;right:0;bottom:48px;display:flex;align-items:center;justify-content:center}
  canvas{max-width:100%;max-height:100%;image-rendering:auto;background:#000;cursor:none}
  /* cursor do mouse desenhado por cima da tela: o print da placa virtio não traz o cursor do X */
- #cursor{position:fixed;left:0;top:0;height:3cm;width:auto;pointer-events:none;z-index:1;display:none;
+ #cursor{position:fixed;left:0;top:0;height:1.5cm;width:auto;pointer-events:none;z-index:1;display:none;
    margin:-2px 0 0 -2px;filter:drop-shadow(1px 2px 2px rgba(0,0,0,.6))}
  body.controle #cursor{display:none!important}
  #info{position:fixed;top:4px;right:6px;font-size:11px;opacity:.6;z-index:2}
@@ -1048,7 +1048,7 @@ let ws=null, falhasWs=0, n=0, t0=performance.now(), fila=Promise.resolve();
 // fonte da tela: '/g' = versão NORMAL (o /opt/gsd dentro do Gentoo, placa real ou falsa);
 // '' = versão de RECUPERAÇÃO (o print que o próprio QEMU tira). O servidor diz qual usar.
 let fonte='', geracao=0;
-// cursor grande (~3 cm): fica onde o último toque/mouse mandou o ponteiro do Gentoo
+// cursor (~1,5 cm): fica onde o último toque/mouse mandou o ponteiro do Gentoo
 let curX=-1,curY=-1;
 function mostrarCursor(){
   const cur=document.getElementById('cursor');if(!cur||curX<0)return;
