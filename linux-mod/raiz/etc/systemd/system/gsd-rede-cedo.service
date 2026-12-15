@@ -1,0 +1,14 @@
+[Unit]
+Description=GSD: rede ligada cedo (o APK alcança o /opt desde o começo do boot)
+DefaultDependencies=no
+After=local-fs.target systemd-udev-trigger.service
+Before=NetworkManager.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/linux-mod/bin/gsd-rede-cedo
+
+[Install]
+WantedBy=sysinit.target

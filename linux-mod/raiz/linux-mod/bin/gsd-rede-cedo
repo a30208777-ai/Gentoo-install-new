@@ -1,0 +1,19 @@
+#!/bin/sh
+# gsd-rede-cedo — no QEMU/APK, liga a placa de rede logo no começo do boot com o endereço que a
+# rede do QEMU sempre dá (10.0.2.15). Assim o APK já alcança o /opt (porta 8090) desde os
+# primeiros segundos, sem esperar o NetworkManager (que liga bem mais tarde e assume a mesma rede).
+. /linux-mod/lib/mod.sh 2>/dev/null
+na_maquina_virtual || exit 0
+for _ in $(seq 40); do
+	for n in /sys/class/net/*; do
+		i=${n##*/}
+		[ "$i" = lo ] && continue
+		ip link set "$i" up || continue
+		ip -4 addr show dev "$i" | grep -q 'inet ' || ip addr add 10.0.2.15/24 dev "$i" 2>/dev/null
+		ip route show default | grep -q . || ip route add default via 10.0.2.2 dev "$i" 2>/dev/null
+		echo "gsd-rede-cedo: $i com 10.0.2.15"
+		exit 0
+	done
+	sleep 0.25
+done
+echo "gsd-rede-cedo: sem placa de rede"

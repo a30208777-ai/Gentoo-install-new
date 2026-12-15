@@ -3,7 +3,7 @@ Description=GSD: placa de vídeo (de verdade, framebuffer ou falsa)
 # o mais cedo possível: não espera o udev inteiro, só a placa aparecer (o gsd-placa espera)
 DefaultDependencies=no
 After=local-fs.target systemd-udev-trigger.service systemd-modules-load.service gsd-dados.service
-Before=sysinit.target display-manager.service lightdm.service shutdown.target
+Before=display-manager.service lightdm.service shutdown.target
 Conflicts=shutdown.target
 
 [Service]

@@ -108,7 +108,7 @@ for b in /linux-mod/bin/gsd-*; do ln -sf "\$b" /usr/local/bin/; done
 # área de trabalho do usuário (ícones e painel) + lista dos pacotes da base
 /linux-mod/bin/gsd-area-de-trabalho /home/gentoo
 apt-mark showmanual | sort >/linux-mod/lib/programas-base.lista
-systemctl enable NetworkManager lightdm gsd-dados gsd-placa gsd-tela gsd-vigia gsd-programas
+systemctl enable NetworkManager lightdm gsd-dados gsd-placa gsd-tela gsd-vigia gsd-programas gsd-rede-cedo
 systemctl set-default graphical.target
 # boot mais rápido: no live o /usr nunca muda, então não refaz o cache das bibliotecas
 # nem o catálogo do journal a cada boot (já ficam prontos aqui)
