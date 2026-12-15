@@ -1,11 +1,17 @@
 [Unit]
 Description=GSD: vigia da tela (placa falsa e pausa dos apps pesados)
-After=gsd-placa.service gsd-tela.service display-manager.service
+# liga cedo, logo depois do /opt (o tempo para "o X não subiu" só conta depois do lightdm)
+DefaultDependencies=no
+After=local-fs.target gsd-tela.service
+Before=sysinit.target display-manager.service lightdm.service shutdown.target
+Conflicts=shutdown.target
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/linux-mod/gsd/gsd-vigia
 Restart=always
-RestartSec=2
+RestartSec=200ms
+OOMScoreAdjust=-900
 
 [Install]
-WantedBy=graphical.target
+WantedBy=sysinit.target

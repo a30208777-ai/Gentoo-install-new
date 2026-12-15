@@ -1,18 +1,20 @@
 #!/sbin/openrc-run
 # /opt/gsd: tira print da tela do X (placa de verdade ou falsa) e manda para o site/TV/APK.
-# Se cair, o supervise-daemon liga de novo; enquanto isso a tela vai pela versão de recuperação.
+# Sempre ligado: se cair, o supervise-daemon liga de novo na hora (sem limite de vezes).
 
 description="GSD: tela do Gentoo para o site/TV/APK (/opt/gsd)"
 supervisor=supervise-daemon
 command=/usr/bin/python3
-respawn_delay=2
+respawn_delay=0
 respawn_max=0
 output_log=/var/log/gsd-tela.log
 error_log=/var/log/gsd-tela.log
 
 depend() {
+	# liga primeiro (antes da área de trabalho): o /opt já mostra o console e tem tempo de
+	# estar pronto quando o X abrir. Serviço obrigatório: se cair, o supervise-daemon liga na hora.
 	need localmount
-	after gsd-placa display-manager net
+	before display-manager xdm gsd-vigia
 }
 
 start_pre() {

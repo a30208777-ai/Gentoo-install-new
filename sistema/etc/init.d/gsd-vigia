@@ -4,9 +4,11 @@
 description="GSD: vigia da tela (placa falsa e pausa dos apps pesados)"
 supervisor=supervise-daemon
 command=/opt/gsd/gsd-vigia
-respawn_delay=2
+respawn_delay=0
 respawn_max=0
 
 depend() {
-	after gsd-placa gsd-tela display-manager
+	need localmount
+	after gsd-tela
+	before display-manager xdm
 }

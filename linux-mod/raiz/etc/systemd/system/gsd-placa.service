@@ -1,7 +1,11 @@
 [Unit]
 Description=GSD: placa de vídeo (de verdade, framebuffer ou falsa)
-After=systemd-udev-settle.service systemd-modules-load.service gsd-dados.service
-Before=display-manager.service lightdm.service
+# o mais cedo possível: só espera os módulos e as placas aparecerem
+DefaultDependencies=no
+After=local-fs.target systemd-udev-settle.service systemd-modules-load.service gsd-dados.service
+Wants=systemd-udev-settle.service
+Before=sysinit.target display-manager.service lightdm.service shutdown.target
+Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
@@ -9,4 +13,4 @@ RemainAfterExit=yes
 ExecStart=/linux-mod/gsd/gsd-placa decidir
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=sysinit.target

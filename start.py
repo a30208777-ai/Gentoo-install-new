@@ -664,6 +664,34 @@ class PrintDireto:
             self.x.XDestroyImage(img)
 
 
+class PrintFb:
+    """Antes da área de trabalho abrir (o X ainda não ligou): print do console direto do
+    framebuffer (/dev/fb0). Assim o /opt fica sempre no ar, do boot até o desktop."""
+
+    def __init__(self, n=0):
+        self.dev, self.sys = f"/dev/fb{n}", f"/sys/class/graphics/fb{n}"
+
+    def _ler(self, nome):
+        with open(f"{self.sys}/{nome}") as f:
+            return f.read().strip()
+
+    def tirar(self):
+        w, h = (int(v) for v in self._ler("virtual_size").split(","))
+        bpp, linha = int(self._ler("bits_per_pixel")), int(self._ler("stride"))
+        if bpp != 32 or not w or not h:
+            raise ValueError(f"framebuffer com {bpp} bits por pixel")
+        with open(self.dev, "rb") as f:
+            bruto = f.read(linha * h)
+        if len(bruto) < linha * h:
+            raise ValueError("framebuffer cortado")
+        return w, h, separar_canais(bruto, w, h, linha, 0, (0xFF0000, 0xFF00, 0xFF), 32)
+
+
+def quadro_espera(w=640, h=480):
+    """Sem X e sem framebuffer: um quadro liso (o /opt continua respondendo)."""
+    return w, h, bytearray(b"\x1d\x1b\x2e\x00" * (w * h))
+
+
 class TelaX(TelaBase):
     """Versão NORMAL (dentro do Gentoo, em /opt/gsd): tira o print da tela do X — da placa de
     vídeo de verdade ou da placa falsa (driver dummy) — com xwd, e manda toque/teclado com xdotool.
@@ -674,6 +702,7 @@ class TelaX(TelaBase):
         self.display, self.placa = display, placa
         self.botoes = 0
         self.direto = None  # PrintDireto (rápido) ou False (xwd)
+        self.console = PrintFb()
 
     def ambiente(self):
         env = dict(os.environ, DISPLAY=self.display, LC_ALL="C.UTF-8")  # xdotool lê o texto em UTF-8
@@ -689,6 +718,8 @@ class TelaX(TelaBase):
             except OSError:
                 self.direto = False  # sem libX11 pelo ctypes: usa o xwd
         if self.direto:
+            if not self.direto.d:  # o X ainda não ligou (ou reiniciou): o cookie pode ter mudado
+                self.direto.ambiente = self.ambiente()
             return self.direto.tirar()
         r = subprocess.run(["xwd", "-root", "-silent"], capture_output=True, env=self.ambiente(), timeout=10)
         if r.returncode != 0:
@@ -705,9 +736,16 @@ class TelaX(TelaBase):
                 w, h, rgbx = self.tirar_print()
                 self.novo_print(w, h, rgbx)
                 falhas = 0
-            except (ConnectionError, OSError, ValueError, subprocess.TimeoutExpired):
-                falhas += 1  # o X ainda não subiu (ou reiniciou): tenta de novo
-                time.sleep(min(5, falhas))
+            except Exception:  # noqa: BLE001 — qualquer erro: o /opt não pode parar
+                # o X ainda não subiu (ou reiniciou): mostra o console (framebuffer) e tenta o X
+                # de novo no próximo quadro — o /opt nunca fica fora do ar
+                falhas += 1
+                try:
+                    self.novo_print(*self.console.tirar())
+                except Exception:  # noqa: BLE001
+                    if not self.largura:  # nada na tela ainda: um quadro liso (senão fica o último)
+                        self.novo_print(*quadro_espera())
+                time.sleep(max(0.25, self.intervalo() - (time.monotonic() - t0)))
                 continue
             time.sleep(max(0.0, self.intervalo() - (time.monotonic() - t0)))
 
@@ -742,6 +780,10 @@ class TelaX(TelaBase):
             self.fila_teclas.put(["key", ("shift+" if ch != ch.lower() else "") + f"U{ord(ch):04X}"])
 
     def estado(self):
+        try:  # o /opt liga antes do gsd-placa decidir: lê a placa a cada pedido
+            self.placa = open("/run/gsd/placa").read().strip() or self.placa
+        except OSError:
+            pass
         return dict(super().estado(), placa=self.placa)
 
 

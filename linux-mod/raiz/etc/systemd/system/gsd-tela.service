@@ -1,13 +1,25 @@
 [Unit]
-Description=GSD: tela da área de trabalho para o site/TV/APK (/opt/gsd)
-After=gsd-placa.service display-manager.service network.target
+Description=GSD: tela para o site/TV/APK (/opt/gsd) — serviço obrigatório, sempre ligado
+# Liga PRIMEIRO, logo que os discos montam: antes da placa, do vigia e da área de trabalho.
+# Até o X abrir, o /opt mostra o console (framebuffer); assim tem tempo de estar pronto.
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target gsd-placa.service gsd-vigia.service display-manager.service lightdm.service shutdown.target
+Conflicts=shutdown.target
+# sem limite de tentativas: se cair, liga de novo na hora, sempre
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/linux-mod/bin/gsd-tela
 Restart=always
-RestartSec=2
+RestartSec=200ms
+# prioridade máxima: nunca é o escolhido quando falta memória, e ganha o processador primeiro
+OOMScoreAdjust=-1000
+Nice=-10
+CPUWeight=1000
+IOWeight=1000
 StandardOutput=append:/var/log/gsd-tela.log
 StandardError=append:/var/log/gsd-tela.log
 
 [Install]
-WantedBy=graphical.target
+WantedBy=sysinit.target

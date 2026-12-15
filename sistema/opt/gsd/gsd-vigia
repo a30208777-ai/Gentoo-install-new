@@ -84,12 +84,19 @@ retomar() {
 }
 
 tem_x() { pgrep -x Xorg >/dev/null || pgrep -x X >/dev/null; }
+# o vigia liga cedo (antes da área de trabalho): o tempo para "o X não subiu" só conta
+# depois que o gerenciador de login (lightdm) começou
+dm_ativo() {
+	if command -v systemctl >/dev/null; then systemctl is-active -q display-manager 2>/dev/null
+	else rc-service -q display-manager status 2>/dev/null; fi
+}
 
 inicio=$(date +%s)
 falhas=0 caiu=0 ja_respondeu=0 trocou_placa=0
 trap 'retomar; exit 0' TERM INT
 while sleep 2; do
 	agora=$(date +%s)
+	dm_ativo || inicio=$agora
 	# a tela de boot (plymouth) não pode segurar a placa se o X não subiu
 	if [ $((agora - inicio)) -gt 60 ] && ! tem_x && command -v plymouth >/dev/null && plymouth --ping 2>/dev/null; then
 		plymouth quit || true
