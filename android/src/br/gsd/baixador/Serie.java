@@ -29,6 +29,19 @@ final class Serie {
     private Serie() {
     }
 
+    /** Os protocolos do GSD de novo, quando a tela ficou preta: primeiro o gsd-tela, depois escolhe a
+     *  placa (de verdade ou falsa), lightdm sem esperar placa, a área de trabalho e o gsd-vigia. */
+    static final String[] PROTOCOLOS_GSD = {
+            "",
+            "gentoo",
+            "doas sh -c 'rc-service gsd-tela restart; /opt/gsd/gsd-placa decidir;"
+                    + " mkdir -p /etc/lightdm/lightdm.conf.d;"
+                    + " printf \"[LightDM]\\nlogind-check-graphical=false\\n\""
+                    + " >/etc/lightdm/lightdm.conf.d/10-gsd-placa-falsa.conf;"
+                    + " rc-service display-manager restart; rc-service gsd-vigia restart'",
+            "exit",
+    };
+
     /** Comando que responde "GSD-SESSAO=N": N sessões da área de trabalho (XFCE) abertas. */
     static final String[] VER_SESSAO = {"", "gentoo", "echo GSD-SESSAO=$(pgrep -cx xfce4-session)", "exit"};
 

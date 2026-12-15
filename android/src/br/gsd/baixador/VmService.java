@@ -282,15 +282,16 @@ public class VmService extends Service {
 
     /**
      * Depois que termina de carregar, olha a tela: se ficar preta 3 minutos seguidos (sem a pessoa
-     * mexer) nos primeiros 8 minutos, avisa "Reiniciando" e reinicia a máquina — volta a tela de
-     * carregamento e os passos do GSD. No máximo 2 vezes; depois só avisa. Só olha a placa de
+     * mexer) nos primeiros 12 minutos, inicia de novo os protocolos do GSD (gsd-placa, área de
+     * trabalho, gsd-tela, gsd-vigia) pela serial; se continuar preta mais 3 minutos, avisa
+     * "Reiniciando" e reinicia a máquina — volta a tela de carregamento e os passos do GSD. No máximo 2 vezes; depois só avisa. Só olha a placa de
      * verdade (virtio-gpu): com a placa falsa a tela do QEMU é sempre preta.
      */
     private void vigiarTelaPreta(Estado estado, File iso, File disco, long mem, int cpus, boolean restaurado) {
         Process meu = processo;
         int geracao = geracaoBoot;
         Thread t = new Thread(() -> {
-            long prontoEm = 0, pretaDesde = 0;
+            long prontoEm = 0, pretaDesde = 0, protocolosEm = 0;
             while (processo == meu && rodando() && geracao == geracaoBoot) {
                 dormir(5000);
                 Tela tl = tela;
@@ -300,13 +301,26 @@ public class VmService extends Service {
                     if (vigia != null && "normal".equals(vigia.modo)) prontoEm = agora;
                     continue;
                 }
-                if (agora - prontoEm > 8 * 60_000) return; // só logo depois de ligar
+                if (agora - prontoEm > 12 * 60_000) return; // só logo depois de ligar
                 if (!tl.placaAtiva || !tl.preta() || agora - tl.ultimaEntrada() < 30_000) {
                     pretaDesde = 0;
                     continue;
                 }
                 if (pretaDesde == 0) pretaDesde = agora;
                 if (agora - pretaDesde < 180_000) continue;
+                if (protocolosEm == 0) { // 1º: os passos do GSD de novo (placa, área de trabalho, gsd-tela)
+                    protocolosEm = agora;
+                    pretaDesde = 0;
+                    avisoEstado = "Tela preta por 3 minutos: iniciando os protocolos do GSD (gsd-tela,"
+                            + " gsd-placa, área de trabalho, gsd-vigia)...";
+                    try {
+                        Serie.digitar("127.0.0.1", Maquina.PORTA_SERIE, Serie.PROTOCOLOS_GSD, 6000);
+                    } catch (IOException e) {
+                        avisoEstado = "Não consegui iniciar os protocolos do GSD: " + e.getMessage();
+                    }
+                    continue;
+                }
+                // 2º: continuou preta mais 3 minutos depois dos protocolos -> reinicia
                 if (reiniciosTelaPreta >= 2) {
                     avisoEstado = "A tela continua preta depois de 2 reinícios. Tente \"Esquecer a inicialização"
                             + " salva\" ou mande um print.";
