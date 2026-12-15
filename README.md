@@ -3,7 +3,39 @@
 Sistema operacional live que **só instala o Gentoo mais recente** e vai instalando
 (binário oficial quando existe, compilando quando não) **conforme o usuário usa**.
 
-## Como funciona
+## Linux mod (a ISO que o APK e a Release usam a partir da 2026.12.15)
+
+A ISO liga um **Linux mod**: Debian mínimo (13 "trixie") ao vivo, com uma área de trabalho
+**leve** (LXDE: openbox + lxpanel + pcmanfm). O Gentoo **não liga no boot**.
+
+| Onde | O quê |
+|---|---|
+| `/` | o Linux mod (Debian) |
+| `/linux-mod` | todos os arquivos do GSD: botões, `/opt/gsd` (`/opt/gsd` aponta para `/linux-mod/gsd`), dados |
+| `/GENTOO` | o Gentoo sob demanda |
+
+Botões (na área de trabalho e na barra):
+
+- **Instalar o Gentoo**: instala o Gentoo num disco e o computador **passa a ligar nele**.
+  No APK só existe um disco (o de dados): o Linux mod avisa, reinicia sem usar o disco e a instalação abre sozinha.
+- **Gentoo sob demanda**: baixa o stage3 mais recente (assinatura conferida) para `/GENTOO`
+  **sem mexer no boot**. Os arquivos ficam guardados lá; o **CMD** passa a usar o Gentoo.
+- **Navegador (Firefox)**, **CMD** (terminal; entra no Gentoo com `[GENTOO]` no prompt, `exit` volta),
+  **Configurações** (teclado, idioma, fuso, internet, tela, aparência, placa de vídeo, programas, disco)
+  e **Internet** (estado da conexão + redes do NetworkManager).
+
+**Disco de dados:** na máquina virtual (APK/start.py), um disco **totalmente vazio** é formatado
+sozinho (`GSD-DADOS`); num PC nada é formatado sem o rótulo. Nele ficam, valendo nos 2 sistemas:
+a **pasta do usuário** (`/home`), as **configurações** (idioma, fuso, teclado, redes) e a
+**lista de programas instalados** (os do Debian voltam sozinhos a cada boot; os do Gentoo ficam em `/GENTOO`).
+
+**Placa de vídeo:** o `gsd-placa` escreve a placa no `xorg.conf.d` (virtio-gpu > outra placa DRM >
+framebuffer > placa falsa), porque o X sozinho podia escolher a ramfb e a tela ficava onde ninguém vê.
+
+Gerar: `sudo ./linux-mod/construir-iso.sh [pasta]` (Debian/Ubuntu com `debootstrap`; ~12 min, ISO de ~550 MB).
+No GitHub: workflow **Gerar ISO do Linux mod**.
+
+## Como funciona (ISO antiga do Gentoo live, `iso/`)
 
 1. **Dá boot pelo pendrive** → área de trabalho XFCE leve (Gentoo live).
 2. **A instalação abre sozinha** (e fica o ícone "Instalar o Gentoo" na área de trabalho):
@@ -129,6 +161,8 @@ sudo dd if=build/gsd-amd64.iso of=/dev/sdX bs=4M status=progress   # ou use o Ve
 | `sistema/etc/gsd/cmdmap` | mapa comando → pacote (programas comuns) |
 | `sistema/etc/bash/bashrc.d/gsd.sh` | gancho "comando não encontrado" do bash |
 | `iso/construir-iso.sh` | gera a ISO live a partir do stage3 mais recente |
+| `linux-mod/construir-iso.sh` | gera a ISO do Linux mod (Debian leve + Gentoo em `/GENTOO`) |
+| `linux-mod/raiz/linux-mod/bin/` | botões e serviços do Linux mod (`gsd-sob-demanda`, `gsd-gentoo`, `gsd-cmd`, `gsd-dados`...) |
 | `tests/testar.sh` | testes (rodam em qualquer Linux, sem root) |
 
 ## Testes
