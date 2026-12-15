@@ -1210,7 +1210,7 @@ document.getElementById('onemo').onclick=()=>manda([{t:'atalho',k:['Control','6'
 // ---- tela de carregamento (APK): no lugar do logo do firmware, até a área de trabalho aparecer ----
 const carga=document.getElementById('carga'), progresso=document.getElementById('progresso'),
   etapa=document.getElementById('etapa'), cmd=document.getElementById('cmd'), erroTopo=document.getElementById('erroTopo');
-let cargaFim=false, errosVistos=0, loginEm=0, cargaPct=3, etapaTxt='', etapaDesde=Date.now();
+let cargaFim=false, errosVistos=0, loginEm=0, cargaPct=3, etapaTxt='', etapaDesde=Date.now(), cargaGeracao=null;
 const ESC=/\x1b\[[0-9;?=]*[A-Za-z]|\x1b[%()][@-~A-Za-z0-9]|\x1b./g;
 const ERRO=/\[ !! \]|\bERROR\b|Kernel panic|\bOops\b|\bfailed\b|\bFAILED\b|\bfalhou\b/;
 // avisos que aparecem em todo boot e não são problema (disco ainda vazio, firmware x86 na ISO, login)
@@ -1235,15 +1235,30 @@ function lerBoot(log){
 }
 function fecharCarga(){cargaFim=true;carga.classList.remove('ativo');}
 document.getElementById('verTela').onclick=fecharCarga;
+function novoBoot(){ // a máquina reiniciou: a tela de carregamento começa de novo
+  cargaFim=false;errosVistos=0;loginEm=0;cargaPct=3;etapaTxt='';etapaDesde=Date.now();
+  progresso.style.width='3%';erroTopo.classList.remove('ativo');
+}
+let cargaLeve=0;
 async function vigiarBoot(){
-  if(cargaFim)return;
-  let b; try{b=await (await fetch('/boot',{cache:'no-store'})).json();}catch(e){return;}
+  if(cargaFim&&(++cargaLeve%5))return; // já ligou: só confere de vez em quando se reiniciou
+  let b; try{b=await (await fetch(cargaFim?'/boot?leve=1':'/boot',{cache:'no-store'})).json();}catch(e){return;}
   if(!b.ativo){fecharCarga();return;}
+  if(cargaGeracao!==null&&b.geracao!==undefined&&b.geracao!==cargaGeracao){
+    novoBoot();
+    if(b.aviso){ // "Reiniciando: a tela ficou preta…" em vermelho lá em cima, piscando
+      erroTopo.textContent=b.aviso;erroTopo.classList.add('ativo');
+      carga.classList.add('ativo');carga.classList.remove('pisca');void carga.offsetWidth;carga.classList.add('pisca');
+    }
+  }
+  cargaGeracao=b.geracao;
+  if(cargaFim)return;
   carga.classList.add('ativo');
   const r=lerBoot(b.log||'');
   if(r.login&&!loginEm)loginEm=Date.now();
   let txt=r.txt, pct=r.pct;
   if(b.aviso&&/Continuando/.test(b.aviso)){txt=b.aviso;pct=Math.max(pct,80);}
+  if(b.aviso&&/Escolhendo o usuário/.test(b.aviso)&&r.login)txt=b.aviso;
   if(b.pronto||(loginEm&&Date.now()-loginEm>300000)){
     pct=100;txt='Pronto!';
     try{if(r.passos>5)localStorage.setItem('gsd_passos',r.passos);}catch(e){}

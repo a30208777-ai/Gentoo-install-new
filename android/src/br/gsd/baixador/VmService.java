@@ -29,6 +29,9 @@ public class VmService extends Service {
     private PonteTela ponte;   // a tela no app e no Chrome: http://127.0.0.1:8090/
     private static volatile String ultimoErro = "";
     private static volatile String avisoEstado = ""; // inicialização salva: o que está acontecendo
+    private volatile long inicioLog;   // onde começa, no boot.log, o boot atual (reinício = mesmo arquivo)
+    private volatile int geracaoBoot;  // muda a cada reinício: o acompanhamento do boot antigo para
+    private int reiniciosTelaPreta;    // reinícios automáticos por tela preta nesta vez que ligou
 
     public static boolean rodando() {
         Process p = processo;
@@ -134,7 +137,10 @@ public class VmService extends Service {
                 long inicio = System.currentTimeMillis();
                 processo = pb.start();
                 ligarTela();
+                inicioLog = 0;
+                reiniciosTelaPreta = 0;
                 if (!restaurar) acompanharBoot(estado, iso, disco, mem, cpus, Estado.podeSalvar(iso, disco));
+                vigiarTelaPreta(estado, iso, disco, mem, cpus, restaurar);
                 int codigo = processo.waitFor();
                 pararTela();
                 if (restaurar && codigo != 0 && System.currentTimeMillis() - inicio < 120_000) {
@@ -181,15 +187,16 @@ public class VmService extends Service {
      */
     private void acompanharBoot(Estado estado, File iso, File disco, long mem, int cpus, boolean salvar) {
         Process meu = processo;
+        int geracao = geracaoBoot;
         Thread t = new Thread(() -> {
             long loginEm = 0, comandosEm = 0;
             boolean usuarioVisto = false;
-            while (processo == meu && rodando()) {
+            while (processo == meu && rodando() && geracao == geracaoBoot) {
                 dormir(5000);
                 Tela tl = tela;
                 if (tl == null || !tl.vivo) continue;
                 boolean normal = vigia != null && "normal".equals(vigia.modo);
-                if (loginEm == 0 && Ativos.fimDoLog(serial(this), 3000).contains("login:")) {
+                if (loginEm == 0 && logDoBoot(3000).contains("login:")) {
                     loginEm = System.currentTimeMillis();
                 }
                 long agora = System.currentTimeMillis();
@@ -228,6 +235,8 @@ public class VmService extends Service {
                 // espera a área de trabalho; sem ela, salva uns minutos depois do login/comandos
                 if (!normal && (loginEm == 0 || agora - Math.max(loginEm + 60_000, comandosEm) < 300_000)) continue;
                 if (normal) dormir(20_000); // a área de trabalho termina de abrir
+                if (tl.placaAtiva && tl.preta()) continue; // não salva uma tela preta
+                if (geracao != geracaoBoot) return;
                 if (processo != meu || !Estado.podeSalvar(iso, disco)) return;
                 long livre = new android.os.StatFs(pastaVm(this).getPath()).getAvailableBytes();
                 if (livre < (mem + 512) * Maquina.MB) {
@@ -254,6 +263,74 @@ public class VmService extends Service {
                 return;
             }
         }, "guardar-inicializacao");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** O fim do boot.log, só do boot atual (depois de um reinício o arquivo continua o mesmo). */
+    private String logDoBoot(int bytes) {
+        try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(serial(this), "r")) {
+            long ini = Math.max(Math.min(inicioLog, f.length()), f.length() - bytes);
+            f.seek(ini);
+            byte[] b = new byte[(int) (f.length() - ini)];
+            f.readFully(b);
+            return new String(b, "UTF-8");
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /**
+     * Depois que termina de carregar, olha a tela: se ficar preta 3 minutos seguidos (sem a pessoa
+     * mexer) nos primeiros 8 minutos, avisa "Reiniciando" e reinicia a máquina — volta a tela de
+     * carregamento e os passos do GSD. No máximo 2 vezes; depois só avisa. Só olha a placa de
+     * verdade (virtio-gpu): com a placa falsa a tela do QEMU é sempre preta.
+     */
+    private void vigiarTelaPreta(Estado estado, File iso, File disco, long mem, int cpus, boolean restaurado) {
+        Process meu = processo;
+        int geracao = geracaoBoot;
+        Thread t = new Thread(() -> {
+            long prontoEm = 0, pretaDesde = 0;
+            while (processo == meu && rodando() && geracao == geracaoBoot) {
+                dormir(5000);
+                Tela tl = tela;
+                if (tl == null || !tl.vivo) continue;
+                long agora = System.currentTimeMillis();
+                if (prontoEm == 0) {
+                    if (vigia != null && "normal".equals(vigia.modo)) prontoEm = agora;
+                    continue;
+                }
+                if (agora - prontoEm > 8 * 60_000) return; // só logo depois de ligar
+                if (!tl.placaAtiva || !tl.preta() || agora - tl.ultimaEntrada() < 30_000) {
+                    pretaDesde = 0;
+                    continue;
+                }
+                if (pretaDesde == 0) pretaDesde = agora;
+                if (agora - pretaDesde < 180_000) continue;
+                if (reiniciosTelaPreta >= 2) {
+                    avisoEstado = "A tela continua preta depois de 2 reinícios. Tente \"Esquecer a inicialização"
+                            + " salva\" ou mande um print.";
+                    return;
+                }
+                reiniciosTelaPreta++;
+                if (restaurado) estado.apagar(); // a inicialização salva levou à tela preta: não serve
+                avisoEstado = "Reiniciando: a tela ficou preta por 3 minutos depois de ligar ("
+                        + reiniciosTelaPreta + "ª vez).";
+                try {
+                    inicioLog = serial(this).length();
+                    geracaoBoot++;
+                    if (ponte != null) ponte.novoBoot();
+                    if (vigia != null) vigia.modo = "iniciando";
+                    tl.reiniciar();
+                } catch (IOException e) {
+                    avisoEstado = "Não consegui reiniciar a máquina: " + e.getMessage();
+                    return;
+                }
+                acompanharBoot(estado, iso, disco, mem, cpus, Estado.podeSalvar(iso, disco));
+                vigiarTelaPreta(estado, iso, disco, mem, cpus, false);
+                return;
+            }
+        }, "tela-preta");
         t.setDaemon(true);
         t.start();
     }

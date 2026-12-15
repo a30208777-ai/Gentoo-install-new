@@ -57,13 +57,30 @@ final class PonteTela {
     /** Aviso do app sobre o boot (ex.: "Continuando da inicialização salva"). */
     volatile java.util.concurrent.Callable<String> avisoBoot;
 
-    /** {"ativo", "pronto", "log" (fim da serial), "aviso"} para a tela de carregamento. */
+    /** Onde começa, no boot.log, o boot atual (depois de um reinício o log continua no mesmo arquivo). */
+    volatile long inicioLog;
+    /** Conta os boots desta máquina: muda quando ela reinicia, e a página mostra o carregamento de novo. */
+    volatile int geracaoBoot;
+
+    /** Começou um boot novo (reinício): o log dele começa no fim do arquivo de agora. */
+    void novoBoot() {
+        File f = serial;
+        inicioLog = f != null ? f.length() : 0;
+        geracaoBoot++;
+    }
+
     String boot() {
+        return boot(false);
+    }
+
+    /** {"ativo", "pronto", "geracao", "aviso", "log" (fim da serial deste boot)} para a tela de
+     *  carregamento. leve = sem o log (a página só confere se a máquina reiniciou). */
+    String boot(boolean leve) {
         File f = serial;
         String log = "";
-        if (f != null) {
+        if (f != null && !leve) {
             try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
-                long ini = Math.max(0, r.length() - 48 * 1024);
+                long ini = Math.max(Math.min(inicioLog, r.length()), r.length() - 48 * 1024);
                 r.seek(ini);
                 byte[] b = new byte[(int) (r.length() - ini)];
                 r.readFully(b);
@@ -78,7 +95,8 @@ final class PonteTela {
         } catch (Exception ignorado) {
         }
         boolean pronto = vigia != null && "normal".equals(vigia.modo);
-        return "{\"ativo\":" + (f != null) + ",\"pronto\":" + pronto + ",\"aviso\":" + JSONObject.quote(aviso)
+        return "{\"ativo\":" + (f != null) + ",\"pronto\":" + pronto + ",\"geracao\":" + geracaoBoot
+                + ",\"aviso\":" + JSONObject.quote(aviso)
                 + ",\"log\":" + JSONObject.quote(log) + "}";
     }
 
@@ -190,7 +208,8 @@ final class PonteTela {
                     j += (vigia != null ? "," + vigia.estadoJson(tela.placaAtiva) : "") + "}";
                     responder(out, 200, "application/json", j.getBytes(StandardCharsets.UTF_8), null);
                 } else if ("GET".equals(metodo) && "/boot".equals(caminho)) {
-                    responder(out, 200, "application/json", boot().getBytes(StandardCharsets.UTF_8), null);
+                    responder(out, 200, "application/json",
+                            boot(consulta != null && consulta.contains("leve")).getBytes(StandardCharsets.UTF_8), null);
                 } else if ("POST".equals(metodo) && "/entrada".equals(caminho)) {
                     int n = Integer.parseInt(cab.getOrDefault("content-length", "0"));
                     byte[] corpo = new byte[n];

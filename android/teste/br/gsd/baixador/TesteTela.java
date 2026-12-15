@@ -112,6 +112,17 @@ public class TesteTela {
         JSONObject bt = getJson("http://127.0.0.1:" + pp + "/boot");
         ok(bt.getBoolean("ativo") && bt.getString("log").contains("[ !! ]") && !bt.getBoolean("pronto")
                 && bt.getString("aviso").startsWith("Continuando"), "/boot: o log da serial para a tela de carregamento");
+        ponte.novoBoot();
+        java.nio.file.Files.write(serialBoot.toPath(), " * Starting elogind ...\r\n".getBytes(StandardCharsets.UTF_8),
+                java.nio.file.StandardOpenOption.APPEND);
+        JSONObject b2 = getJson("http://127.0.0.1:" + pp + "/boot");
+        ok(b2.getInt("geracao") == 1 && b2.getString("log").contains("elogind") && !b2.getString("log").contains("[ !! ]"),
+                "reinício: geração nova e só o log do boot novo");
+        ok(getJson("http://127.0.0.1:" + pp + "/boot?leve=1").getString("log").isEmpty(), "/boot leve: sem o log");
+        ok(!tela.preta(), "tela vermelha não é preta");
+        tela.reiniciar();
+        ok(new String(java.nio.file.Files.readAllBytes(rec.toPath()), StandardCharsets.UTF_8).contains("system_reset"),
+                "reinicia a máquina pelo QMP (system_reset)");
 
         HttpURLConnection h = (HttpURLConnection) new URL("http://127.0.0.1:" + pp + "/").openConnection();
         ok(h.getResponseCode() == 200 && new String(ServidorBytes.ler(h.getInputStream()), StandardCharsets.UTF_8).contains("pagina"),

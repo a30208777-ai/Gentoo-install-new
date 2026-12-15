@@ -42,6 +42,9 @@ for linha in f:
         ret = {"status": "completed"}
     elif cmd["execute"] == "query-status":
         ret = {"running": not pausada, "status": "postmigrate" if pausada else "running"}
+    elif cmd["execute"] == "system_reset":
+        with open(saida, "a") as s:
+            s.write("system_reset\n")
     elif cmd["execute"] == "cont":
         pausada = False
         with open(saida, "a") as s:

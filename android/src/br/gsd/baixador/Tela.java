@@ -53,7 +53,7 @@ final class Tela {
     private BufferedReader in;
     private OutputStream out;
     private int botoes;              // botões do mouse apertados agora
-    private long ultimaEntrada;      // mexeu agora há pouco: prints mais rápidos
+    private volatile long ultimaEntrada; // mexeu agora há pouco: prints mais rápidos
 
     Tela(String layout, File destino, boolean fifo) {
         this.mapa = Teclado.mapa(layout);
@@ -176,6 +176,27 @@ final class Tela {
             }
         }
         return achou > 0;
+    }
+
+    /** Quando a pessoa mexeu pela última vez (toque/teclado). */
+    long ultimaEntrada() {
+        return ultimaEntrada;
+    }
+
+    /** O último print está todo preto (ou quase): a área de trabalho não apareceu. */
+    boolean preta() {
+        synchronized (trava) {
+            if (fb.length == 0) return false;
+            for (int i = 0; i + 2 < fb.length; i += 3 * 7) {
+                if ((fb[i] & 0xFF) > 16 || (fb[i + 1] & 0xFF) > 16 || (fb[i + 2] & 0xFF) > 16) return false;
+            }
+            return true;
+        }
+    }
+
+    /** Reinicia a máquina (como o botão reset): volta pelo firmware, GRUB e boot. */
+    void reiniciar() throws IOException {
+        comando("{\"execute\":\"system_reset\"}");
     }
 
     /** Tira um print da tela (PPM: "P6 largura altura 255" + RGB) de uma placa (null = a primeira).
