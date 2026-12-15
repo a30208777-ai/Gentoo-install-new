@@ -956,19 +956,30 @@ PAGINA = r"""<!doctype html>
  /* tela de carregamento (só no APK): logo + bolinha girando + linha + o que está iniciando + CMD */
  #carga{display:none;position:fixed;inset:0;z-index:7;background:#0c0b12;color:#ddd;overflow:hidden}
  #carga.ativo{display:block} body.controle #carga{display:none}
- #carga .meio{position:absolute;left:0;right:0;top:22%;display:flex;flex-direction:column;align-items:center;gap:14px}
- #carga .logo{position:relative;width:120px;height:120px}
- #carga .logo svg{width:120px;height:120px}
+ #carga .meio{position:absolute;left:0;right:0;top:14%;display:flex;flex-direction:column;align-items:center;gap:12px}
+ #carga .logo{position:relative;width:112px;height:112px}
+ #carga .logo svg{width:112px;height:112px}
  #carga .logo .roda{position:absolute;inset:-14px;border:4px solid transparent;border-top-color:#8a7bd6;
    border-right-color:#8a7bd6;border-radius:50%;animation:gira 1s linear infinite}
- #carga .nome{font-size:22px;letter-spacing:2px;color:#eee}
- #carga .linha{width:min(70vw,420px);height:6px;background:#2a2638;border-radius:3px;overflow:hidden;margin-top:10px}
- #carga .linha div{height:100%;width:3%;background:linear-gradient(90deg,#54487a,#9d8ee8);transition:width .8s}
- #etapa{max-width:86vw;font-size:14px;color:#bbb;text-align:center;min-height:1.4em;white-space:nowrap;
+ #carga .nome{font-size:24px;letter-spacing:1px;color:#f2f0fa;font-weight:600;margin-top:6px}
+ #carga .sub{font-size:12px;color:#8f89a8;margin-top:-8px;letter-spacing:.5px}
+ #carga .linha{width:min(76vw,420px);height:6px;background:#2a2638;border-radius:3px;overflow:hidden;margin-top:8px}
+ #carga .linha div{height:100%;width:3%;background:linear-gradient(90deg,#6a5bb0,#b3a6f2);transition:width .8s}
+ #carga .dados{width:min(76vw,420px);display:flex;justify-content:space-between;font-size:12px;color:#8f89a8;margin-top:-6px}
+ #etapa{max-width:86vw;font-size:15px;color:#e4e0f5;text-align:center;min-height:1.4em;white-space:nowrap;
    overflow:hidden;text-overflow:ellipsis}
- #cmd{position:absolute;left:8px;bottom:8px;width:min(46vw,380px);max-height:30vh;margin:0;padding:6px 8px;
-   background:#000a;border:1px solid #333;border-radius:6px;color:#9c9;font:10px/1.35 monospace;
-   white-space:pre-wrap;word-break:break-all;overflow:hidden;opacity:.85}
+ #fases{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:7px;width:min(76vw,300px)}
+ #fases li{display:flex;align-items:center;gap:10px;font-size:13px;color:#5f5a74}
+ #fases li i{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid #3a3550;display:grid;place-items:center;
+   font-style:normal;font-size:11px;font-weight:700}
+ #fases li.feita{color:#a9a3c4} #fases li.feita i{background:#3d8f5f;border-color:#3d8f5f;color:#fff}
+ #fases li.agora{color:#f2f0fa} #fases li.agora i{border-color:#9d8ee8;border-top-color:transparent;animation:gira .9s linear infinite}
+ #dica{font-size:12px;color:#7c7695;text-align:center;max-width:80vw;min-height:1.3em}
+ #cmd{position:absolute;left:8px;bottom:8px;width:min(52vw,380px);max-height:24vh;margin:0;padding:22px 8px 6px;
+   background:#07060bcc;border:1px solid #2c2840;border-radius:8px;color:#9fd8a8;font:10px/1.45 monospace;
+   white-space:pre-wrap;word-break:break-word;overflow:hidden;opacity:.9}
+ #cmd::before{content:"CMD";position:absolute;top:5px;left:8px;font:600 10px sans-serif;color:#7c7695;letter-spacing:1px}
+ #cmd.fechado{max-height:none;height:0;padding:22px 8px 0;width:60px}
  #erroTopo{display:none;position:absolute;left:8px;right:8px;top:8px;background:#5a1010;color:#ffd6d6;
    border:1px solid #c33;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.4}
  #erroTopo.ativo{display:block}
@@ -985,9 +996,17 @@ PAGINA = r"""<!doctype html>
  <div class="meio"><div class="logo"><div class="roda"></div>
   <svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
    <stop offset="0" stop-color="#f1eefc"/><stop offset="1" stop-color="#9d8ee8"/></linearGradient></defs>
+   <rect id="ladrilho" x="6" y="6" width="88" height="88" rx="22" fill="#2e2747"/>
+   <g id="gota" transform="translate(16 16) scale(.68)">
    <path d="M34 10C64 0 94 20 88 47C84 64 64 70 50 81C41 88 28 95 19 88C11 81 21 71 36 63C46 57 39 53 28 51C9 47 5 21 34 10Z" fill="url(#lg)"/>
-   <path d="M52 25C62 23 70 30 67 38C65 44 57 46 51 43C44 40 43 27 52 25Z" fill="#0c0b12"/></svg></div>
-  <div class="nome">Gentoo</div><div class="linha"><div id="progresso"></div></div><div id="etapa">Ligando…</div></div>
+   <path d="M52 25C62 23 70 30 67 38C65 44 57 46 51 43C44 40 43 27 52 25Z" fill="#2e2747"/></g></svg></div>
+  <div class="nome" id="cargaNome">Linux mod</div><div class="sub" id="cargaSub">Gentoo Sob Demanda</div>
+  <div class="linha"><div id="progresso"></div></div>
+  <div class="dados"><span id="cargaPctTxt">3%</span><span id="cargaTempo">0 s</span></div>
+  <div id="etapa">Ligando…</div>
+  <ul id="fases"><li data-f="0"><i></i>Firmware da máquina</li><li data-f="1"><i></i>GRUB e o Linux</li>
+   <li data-f="2"><i></i>Serviços do sistema</li><li data-f="3"><i></i>Área de trabalho</li></ul>
+  <div id="dica"></div></div>
  <pre id="cmd"></pre><button id="verTela">ver a tela</button></div>
 <div id="touchpad">Touchpad<br>arrastar o dedo: mexe o mouse · tocar: clique<br>
  2 dedos: tocar = botão direito · arrastar = rolar<br>⌨ teclado · ✥ setas</div>
@@ -1211,42 +1230,92 @@ document.getElementById('onemo').onclick=()=>manda([{t:'atalho',k:['Control','6'
 const carga=document.getElementById('carga'), progresso=document.getElementById('progresso'),
   etapa=document.getElementById('etapa'), cmd=document.getElementById('cmd'), erroTopo=document.getElementById('erroTopo');
 let cargaFim=false, errosVistos=0, loginEm=0, cargaPct=3, etapaTxt='', etapaDesde=Date.now(), cargaGeracao=null;
-const ESC=/\x1b\[[0-9;?=]*[A-Za-z]|\x1b[%()][@-~A-Za-z0-9]|\x1b./g;
+const ESC=/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-9;?=!]*[A-Za-z]|\x1b[%()][@-~A-Za-z0-9]|\x1b./g;
 const ERRO=/\[ !! \]|\bERROR\b|Kernel panic|\bOops\b|\bfailed\b|\bFAILED\b|\bfalhou\b/;
 // avisos que aparecem em todo boot e não são problema (disco ainda vazio, firmware x86 na ISO, login)
 const IGNORAR=/^\S+@\S+:.*[$#] |^\[GENTOO\]|BdsDxe: failed to load|can't be loaded on AARCH64|Image at [0-9A-Fa-f]+ start failed|Call to flock failed/;
+// barulho do firmware que não ajuda ninguém: fica fora do CMD
+const RUIDO=/Tpm2|Tcg2|Image type X64|BdsDxe: failed|Image at [0-9A-Fa-f]+ start failed|^\[!p\]|\[6n|^Error: Image at|^\s*\)\s*$|^(Starting|Mounting|Stopping|Unmounting|Activating|Expecting) |^\/init: line|can't create \/root\/etc|^[!\]]?p?104|^\s*$/;
+// nomes amigáveis dos serviços do Linux mod (o systemd corta a descrição com "…")
+const NOMES={'gsd-dados':'Disco de dados (/home e /GENTOO)','gsd-placa':'Placa de vídeo','gsd-tela':'Tela para o app (/opt)',
+  'gsd-vigia':'Vigia da tela','gsd-programas':'Programas instalados','NetworkManager':'Internet','lightdm':'Tela de entrada (lightdm)',
+  'dbus':'Comunicação do sistema','systemd-logind':'Login de usuários','systemd-journald':'Registro do sistema',
+  'systemd-udevd':'Dispositivos','basic':'Sistema básico','graphical':'Interface gráfica','multi-user':'Sistema completo',
+  'local-fs':'Discos','network':'Rede','network-online':'Internet conectada','sysinit':'Início do sistema',
+  'swap':'Memória extra (swap)','timers':'Tarefas agendadas','sockets':'Comunicação','getty':'Terminais',
+  'serial-getty@ttyAMA0':'Terminal da serial (o app entra por ele)','serial-getty@ttyS0':'Terminal da serial (o app entra por ele)',
+  'live-config':'Configuração do Linux mod','keyboard-setup':'Teclado','console-setup':'Console',
+  'systemd-timesyncd':'Relógio','cron':'Agendador','polkit':'Permissões','udisks2':'Pendrives e discos',
+  'wpa_supplicant':'Wi-Fi','ModemManager':'Modem','user@1000':'Sessão do usuário'};
+function amigavel(t){ // "[  OK  ] Started gsd-placa.service - GSD: placa…" -> "Placa de vídeo"
+  let x=t.replace(/^\[\s*(?:OK|FAILED|DEPEND)\s*\]\s*/,'').replace(/^(?:Started|Finished|Reached target|Mounted|Created slice|Listening on|Set up automount|Failed to start|Activated swap|Found device|Stopped|Closed)\s+/,'').replace(/\.$/,'');
+  const SUF=/\.(?:service|target|mount|socket|timer|path|slice|swap|device|automount)$/;
+  let unidade, desc;
+  if(/…/.test(x)){ // o systemd cortou no meio: começo = unidade, fim = descrição
+    const partes=x.split('…'); unidade=partes[0].split(/\s+/)[0]; desc=partes[partes.length-1].trim();
+    unidade=/^[\w@.\\-]+\.[a-z]*$/.test(unidade)?unidade.replace(/\.[a-z]*$/,''):'';
+    // a descrição também pode vir cortada no começo ("lush Journal…"): tira a palavra pela metade
+    if(!/^[A-Z]/.test(desc)) desc=desc.replace(/^\S*\s+(?:-\s+)?/,'');
+    if(!/^[A-Z]/.test(desc)) desc='';
+  } else {
+    const m=x.match(/^(\S+)\s+-\s+(.*)$/);
+    if(m&&SUF.test(m[1])){unidade=m[1];desc=m[2];} else desc=x;
+  }
+  unidade=(unidade||'').replace(SUF,'');
+  if(NOMES[unidade]) return NOMES[unidade];
+  desc=(desc||'').replace(/^GSD:\s*/,'');
+  return desc||unidade||x;
+}
 function lerBoot(log){
   const linhas=log.replace(ESC,'').split(/\r?\n|\r/).map(l=>l.replace(/\s+$/,'')).filter(l=>l.trim());
-  let pct=3, txt='Ligando o firmware…', passos=0, ultimo='', erros=[], systemd=false;
+  let pct=3, txt='Ligando o firmware da máquina…', passos=0, ultimo='', erros=[], systemd=false, fase=0, gentoo=false;
+  const cmdLinhas=[];
   for(const l of linhas){
     const t=l.trim();
-    if(/BdsDxe: (loading|starting)/.test(t)){pct=Math.max(pct,10);txt='Carregando o GRUB e o Linux…';}
-    else if(/OpenRC .* is starting up/.test(t)){pct=Math.max(pct,30);txt='Iniciando o Gentoo…';}
+    if(/BdsDxe: (loading|starting)/.test(t)){pct=Math.max(pct,10);fase=Math.max(fase,1);txt='Carregando o GRUB e o Linux…';}
+    else if(/OpenRC .* is starting up/.test(t)){pct=Math.max(pct,30);fase=Math.max(fase,2);gentoo=true;txt='Iniciando o Gentoo…';}
     else if(/^\* .*\.\.\.$/.test(t)&&!/WARNING/.test(t)){passos++;ultimo=t.replace(/^\* /,'').replace(/\s*\.\.\.$/,'');txt=ultimo+'…';}
-    else if(/Welcome to .*(Debian|Linux)|systemd\[1\]: .*(Debian|running in system mode)/.test(t)){pct=Math.max(pct,30);txt='Iniciando o Linux mod…';systemd=true;}
+    else if(/Welcome to .*(Debian|Linux)|systemd\[1\]: .*(Debian|running in system mode)/.test(t)){pct=Math.max(pct,30);fase=Math.max(fase,2);txt='Iniciando o Linux mod…';systemd=true;}
     else if(/^\[\s*OK\s*\] (Started|Finished|Reached target|Mounted) /.test(t)){ // systemd (Linux mod)
-      passos++;ultimo=t.replace(/^\[\s*OK\s*\] (Started|Finished|Reached target|Mounted) /,'').replace(/\.$/,'');txt=ultimo+'…';}
-    else if(/login:/.test(t)){pct=Math.max(pct,92);txt='Abrindo a área de trabalho…';}
+      passos++;ultimo=amigavel(t);txt='Ligando: '+ultimo;
+      if(/graphical\.target|lightdm/.test(t))fase=Math.max(fase,3);}
+    else if(/login:/.test(t)){pct=Math.max(pct,92);fase=3;txt='Abrindo a área de trabalho…';}
     else if(/UEFI Interactive Shell/.test(t)){ // o firmware não achou nada para ligar
       txt='O firmware não achou a ISO nem o Gentoo no disco';
       erros.push('o firmware não achou a ISO nem o Gentoo no disco (abriu o UEFI Shell). Desligue a máquina, '
         +'espere o download da gsd-arm64.iso terminar no app e ligue de novo');
     }
     if(ERRO.test(t)&&!IGNORAR.test(t)){ // "[ !! ]" sozinho = o passo anterior falhou
-      const resto=t.replace(/\[ !! \]/,'').replace(/^\[FAILED\]\s*/,'').replace(/^Failed to start /,'não ligou: ').replace(/^\*\s*/,'').trim();
+      const resto=/^\[FAILED\]/.test(t)?'não ligou: '+amigavel(t):t.replace(/\[ !! \]/,'').replace(/^\*\s*/,'').trim();
       erros.push(ultimo&&!/^\* |^\[FAILED\]/.test(t)?ultimo+(resto?' — '+resto:''):resto);
     }
+    // o CMD mostra o que interessa: ✓ o que ligou, ✗ o que falhou, e as outras linhas sem o barulho
+    if(RUIDO.test(t)||IGNORAR.test(t)&&!/BdsDxe: (loading|starting)/.test(t)) continue;
+    if(/^\[\s*OK\s*\]/.test(t)){const a=amigavel(t);if(cmdLinhas[cmdLinhas.length-1]!=='✓ '+a)cmdLinhas.push('✓ '+a);}
+    else if(/^\[FAILED\]/.test(t)) cmdLinhas.push('✗ '+amigavel(t));
+    else if(/BdsDxe: starting/.test(t)) cmdLinhas.push('› '+(/CD-ROM/.test(t)?'ligando pela ISO':'ligando pelo disco'));
+    else if(!/BdsDxe: loading/.test(t)) cmdLinhas.push(t);
   }
   // quantas etapas o boot tem (aprende no 1º boot): o systemd do Linux mod mostra ~70, o OpenRC ~20
   const chave=systemd?'gsd_passos_sd':'gsd_passos', padrao=systemd?70:20;
   let esperado=padrao; try{esperado=+localStorage.getItem(chave)||padrao;}catch(e){}
   if(pct>=30&&pct<92) pct=Math.max(pct,30+Math.round(60*Math.min(1,passos/esperado)));
-  return {pct,txt,passos,erros,chave,cauda:linhas.slice(-9).join('\n'),login:linhas.some(l=>/login:/.test(l))};
+  return {pct,txt,passos,erros,chave,fase,gentoo,cauda:cmdLinhas.slice(-8).join('\n'),login:linhas.some(l=>/login:/.test(l))};
 }
+const cargaNome=document.getElementById('cargaNome'), cargaSub=document.getElementById('cargaSub'),
+  cargaPctTxt=document.getElementById('cargaPctTxt'), cargaTempo=document.getElementById('cargaTempo'),
+  dica=document.getElementById('dica'), fases=[...document.querySelectorAll('#fases li')];
+let cargaInicio=Date.now();
+cmd.onclick=()=>cmd.classList.toggle('fechado');
+function mostrarFase(f){fases.forEach((li,i)=>{li.className=i<f?'feita':i===f?'agora':'';li.firstChild.textContent=i<f?'✓':'';});}
+function tempo(ms){const s=Math.floor(ms/1000);return s<60?s+' s':Math.floor(s/60)+' min '+String(s%60).padStart(2,'0')+' s';}
+const DICAS=['Na primeira vez no celular pode levar alguns minutos.','O próximo boot é mais rápido: o app guarda a máquina ligada.',
+  'No Linux mod, o botão "Gentoo sob demanda" baixa o Gentoo sem mexer no boot.','O CMD usa o Gentoo quando ele estiver em /GENTOO.',
+  'Toque no CMD para esconder ou mostrar.'];
 function fecharCarga(){cargaFim=true;carga.classList.remove('ativo');}
 document.getElementById('verTela').onclick=fecharCarga;
 function novoBoot(){ // a máquina reiniciou: a tela de carregamento começa de novo
-  cargaFim=false;errosVistos=0;loginEm=0;cargaPct=3;etapaTxt='';etapaDesde=Date.now();
+  cargaFim=false;errosVistos=0;loginEm=0;cargaPct=3;etapaTxt='';etapaDesde=Date.now();cargaInicio=Date.now();mostrarFase(0);
   progresso.style.width='3%';erroTopo.classList.remove('ativo');
 }
 let cargaLeve=0;
@@ -1272,11 +1341,16 @@ async function vigiarBoot(){
   if(b.pronto||(loginEm&&Date.now()-loginEm>300000)){
     pct=100;txt='Pronto!';
     try{if(r.passos>5)localStorage.setItem(r.chave,r.passos);}catch(e){}
-    progresso.style.width='100%';etapa.textContent=txt;setTimeout(fecharCarga,900);cargaFim=true;return;
+    progresso.style.width='100%';etapa.textContent=txt;cargaPctTxt.textContent='100%';mostrarFase(4);
+    setTimeout(fecharCarga,900);cargaFim=true;return;
   }
   if(txt!==etapaTxt){etapaTxt=txt;etapaDesde=Date.now();}
   if(pct<30) pct=Math.min(29,pct+Math.floor((Date.now()-etapaDesde)/20000)); // Linux calado: a linha anda devagar
   cargaPct=Math.max(cargaPct,pct); progresso.style.width=cargaPct+'%'; etapa.textContent=txt;
+  cargaPctTxt.textContent=cargaPct+'%'; cargaTempo.textContent=tempo(Date.now()-cargaInicio); mostrarFase(r.fase);
+  // o Gentoo instalado no disco (OpenRC) usa o nome dele; a ISO liga o Linux mod
+  cargaNome.textContent=r.gentoo?'Gentoo':'Linux mod'; cargaSub.textContent=r.gentoo?'instalado no disco':'Gentoo Sob Demanda';
+  dica.textContent=DICAS[Math.floor((Date.now()-cargaInicio)/8000)%DICAS.length];
   cmd.textContent=r.cauda||'(esperando o firmware…)';
   if(r.erros.length>errosVistos){ // deu erro: pisca em vermelho, avisa lá em cima e continua
     errosVistos=r.erros.length;

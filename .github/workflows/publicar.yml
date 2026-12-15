@@ -13,8 +13,8 @@ permissions:
 env:
   # execução do "Gerar ISO do Linux mod" que fez as ISOs desta versão
   ISO_RUN_ID: "49467785943"
-  TAG: "gsd-2026.12.15b"
-  VERSAO: "2026.12.15b"
+  TAG: "gsd-2026.12.15c"
+  VERSAO: "2026.12.15c"
 
 concurrency:
   group: publicar
