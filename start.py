@@ -1057,7 +1057,10 @@ function mostrarCursor(){
 }
 addEventListener('resize',mostrarCursor);
 function manda(evs){
-  for(let i=evs.length-1;i>=0;i--)if(evs[i].t==='ponteiro'){curX=evs[i].x;curY=evs[i].y;mostrarCursor();break;}
+  for(let i=evs.length-1;i>=0;i--)if(evs[i].t==='ponteiro'){curX=evs[i].x;curY=evs[i].y;mostrarCursor();
+    if(modo==='controle')fetch('/mouse',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({x:Math.round(curX),y:Math.round(curY)})}).catch(()=>{}); // a TV desenha o cursor
+    break;}
   if(ws&&ws.readyState===1){ws.send(JSON.stringify(evs));return;}
   fetch(fonte+'/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(evs)});
 }
@@ -1135,6 +1138,11 @@ setInterval(vigiar,2000); vigiar();
 // ---- modos: normal (tela + controle), tv (só a tela) e controle (celular vira touchpad) ----
 const modo=new URLSearchParams(location.search).get('modo')||'';
 if(modo)document.body.classList.add(modo);
+if(modo==='tv'){ // na TV o toque vem do celular: pergunta onde o mouse está e desenha o cursor
+  let mouseN=0;
+  setInterval(async()=>{try{const m=await (await fetch('/mouse',{cache:'no-store'})).json();
+    if(m.n&&m.n!==mouseN){mouseN=m.n;curX=m.x;curY=m.y;mostrarCursor();}}catch(_){}},120);
+}
 let tvAvisada=false;
 function avisarTvPronta(){ // modo tv: depois do 1º quadro, o app avisa o celular
   if(tvAvisada)return;tvAvisada=true;
@@ -1435,6 +1443,7 @@ class Vigia:
 
 
 def servidor(tela, porta, host="127.0.0.1", vigia=None):
+    mouse = {"n": 0}
     class Pedido(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -1555,6 +1564,8 @@ def servidor(tela, porta, host="127.0.0.1", vigia=None):
                 self.responder(200, "image/png", dados, {"X-Quadro": str(q)})
             elif caminho == "/boot":  # tela de carregamento: só no APK (aqui a serial não é guardada)
                 self.responder(200, "application/json", b'{"ativo": false}')
+            elif caminho == "/mouse":  # onde está o mouse: o celular (controle) conta, a TV desenha
+                self.responder(200, "application/json", json.dumps(mouse).encode())
             elif caminho == "/estado":
                 e = tela.estado()
                 if vigia:
@@ -1566,6 +1577,14 @@ def servidor(tela, porta, host="127.0.0.1", vigia=None):
         def do_POST(self):
             if vigia and self.path.startswith("/g/"):
                 self.repassar()
+                return
+            if self.path == "/mouse":
+                try:
+                    m = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 4096)))
+                    mouse.update(x=int(m["x"]), y=int(m["y"]), n=mouse["n"] + 1)
+                    self.responder(204, "text/plain", b"")
+                except (ValueError, KeyError, TypeError) as erro:
+                    self.responder(400, "text/plain", str(erro).encode())
                 return
             if self.path != "/entrada":
                 self.responder(404, "text/plain", b"nao encontrado")

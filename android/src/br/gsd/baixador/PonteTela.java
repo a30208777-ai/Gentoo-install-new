@@ -210,6 +210,15 @@ final class PonteTela {
                 } else if ("GET".equals(metodo) && "/boot".equals(caminho)) {
                     responder(out, 200, "application/json",
                             boot(consulta != null && consulta.contains("leve")).getBytes(StandardCharsets.UTF_8), null);
+                } else if ("GET".equals(metodo) && "/mouse".equals(caminho)) {
+                    // onde está o mouse (o celular no modo controle conta; a TV desenha o cursor)
+                    responder(out, 200, "application/json", mouse.getBytes(StandardCharsets.UTF_8), null);
+                } else if ("POST".equals(metodo) && "/mouse".equals(caminho)) {
+                    int n = Integer.parseInt(cab.getOrDefault("content-length", "0"));
+                    byte[] corpo = new byte[Math.min(Math.max(n, 0), 4096)];
+                    new DataInputStream(in).readFully(corpo);
+                    guardarMouse(new String(corpo, StandardCharsets.UTF_8));
+                    responder(out, 204, "text/plain", new byte[0], null);
                 } else if ("POST".equals(metodo) && "/entrada".equals(caminho)) {
                     int n = Integer.parseInt(cab.getOrDefault("content-length", "0"));
                     byte[] corpo = new byte[n];
@@ -280,6 +289,24 @@ final class PonteTela {
                 // já fechado
             }
         }
+    }
+
+    private volatile String mouse = "{\"n\":0}";
+    private long mouseN;
+
+    /** Guarda a posição do mouse (só números: nada do que chega é repassado como texto). */
+    synchronized void guardarMouse(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            mouseN++;
+            mouse = "{\"x\":" + o.getInt("x") + ",\"y\":" + o.getInt("y") + ",\"n\":" + mouseN + "}";
+        } catch (JSONException e) {
+            // inválido: ignora
+        }
+    }
+
+    String mouse() {
+        return mouse;
     }
 
     private void eventos(String json) {
