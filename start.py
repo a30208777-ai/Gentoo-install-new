@@ -1224,6 +1224,11 @@ function lerBoot(log){
     else if(/OpenRC .* is starting up/.test(t)){pct=Math.max(pct,30);txt='Iniciando o Gentoo…';}
     else if(/^\* .*\.\.\.$/.test(t)&&!/WARNING/.test(t)){passos++;ultimo=t.replace(/^\* /,'').replace(/\s*\.\.\.$/,'');txt=ultimo+'…';}
     else if(/login:/.test(t)){pct=Math.max(pct,92);txt='Abrindo a área de trabalho…';}
+    else if(/UEFI Interactive Shell/.test(t)){ // o firmware não achou nada para ligar
+      txt='O firmware não achou a ISO nem o Gentoo no disco';
+      erros.push('o firmware não achou a ISO nem o Gentoo no disco (abriu o UEFI Shell). Desligue a máquina, '
+        +'espere o download da gsd-arm64.iso terminar no app e ligue de novo');
+    }
     if(ERRO.test(t)&&!IGNORAR.test(t)){ // "[ !! ]" sozinho = o passo anterior falhou
       const resto=t.replace(/\[ !! \]/,'').replace(/^\*\s*/,'').trim();
       erros.push(ultimo&&!/^\* /.test(t)?ultimo+(resto?' — '+resto:''):resto);
@@ -1270,7 +1275,7 @@ async function vigiarBoot(){
   cmd.textContent=r.cauda||'(esperando o firmware…)';
   if(r.erros.length>errosVistos){ // deu erro: pisca em vermelho, avisa lá em cima e continua
     errosVistos=r.erros.length;
-    erroTopo.textContent='Ops, deu um erro em: '+r.erros[r.erros.length-1].slice(0,160)
+    erroTopo.textContent='Ops, deu um erro em: '+r.erros[r.erros.length-1].slice(0,220)
       +(r.erros.length>1?' ('+r.erros.length+' erros)':'')+' — continuando…';
     erroTopo.classList.add('ativo');
     carga.classList.remove('pisca');void carga.offsetWidth;carga.classList.add('pisca');

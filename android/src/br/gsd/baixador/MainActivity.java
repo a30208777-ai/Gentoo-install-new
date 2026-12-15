@@ -610,7 +610,9 @@ public class MainActivity extends Activity {
         } else {
             t.append(rodando ? "● Ligada" : "○ Desligada")
                     .append(String.format(Locale.ROOT, " · %d MB de memória · %d núcleo(s)", mem, cpus));
-            t.append("\nISO: ").append(isoVm() != null ? "gsd-arm64.iso" : "baixe a gsd-arm64.iso acima");
+            t.append("\nISO: ").append(isoVm() != null ? "gsd-arm64.iso"
+                    : prefs.contains("ids") ? "ainda baixando a gsd-arm64.iso — espere terminar para ligar"
+                    : "baixe a gsd-arm64.iso acima");
             t.append("\nDisco: ").append(disco.exists() ? Escolha.humano(disco.length()) + " usados" : "ainda não criado");
             Estado est = new Estado(VmService.pastaVm(this));
             t.append("\nInicialização: ").append(est.existe()
@@ -641,8 +643,12 @@ public class MainActivity extends Activity {
         }
         File iso = isoVm();
         File disco = VmService.disco(this);
-        if (iso == null && !disco.exists()) {
-            erro("Baixe primeiro a ISO gsd-arm64.iso (lá em cima) para instalar o Gentoo no disco virtual.");
+        // sem a ISO, só um disco com o Gentoo já instalado liga; o disco vazio (nunca instalado) cai no
+        // "UEFI Interactive Shell" do firmware, que não leva a lugar nenhum
+        if (iso == null && (!disco.exists() || disco.length() < Maquina.MB)) {
+            erro(prefs.contains("ids")
+                    ? "A ISO gsd-arm64.iso ainda está baixando. Espere o download terminar e ligue de novo."
+                    : "Baixe primeiro a ISO gsd-arm64.iso (lá em cima) para ligar o Gentoo.");
             return;
         }
         long livre = new StatFs(VmService.pastaVm(this).getPath()).getAvailableBytes();
